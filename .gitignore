@@ -1,0 +1,14 @@
+# Node 依賴套件 (最佔空間)
+node_modules/
+
+# Web 編譯產出物
+www/
+dist/
+
+# Android 編譯產出物
+android/build/
+android/.gradle/
+android/app/build/
+
+# 系統隱藏檔
+.DS_Store

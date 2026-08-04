@@ -1,0 +1,22 @@
+{
+  "name": "secure-vault-app",
+  "version": "1.0.0",
+  "description": "密碼快捷面板 - 本機儲存 + 生物辨識鎖定版（iOS / Android，Capacitor）",
+  "scripts": {
+    "sync": "npx cap sync",
+    "open:ios": "npx cap open ios",
+    "open:android": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/app": "^6.0.1",
+    "@capacitor/filesystem": "^6.0.1",
+    "@capacitor/share": "^6.0.2",
+    "@aparajita/capacitor-biometric-auth": "^7.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/ios": "^6.1.2",
+    "@capacitor/android": "^6.1.2"
+  }
+}
