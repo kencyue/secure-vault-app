@@ -1,14 +1,26 @@
-# Node 依賴套件 (最佔空間)
+# 相依套件（npm install 會重新產生）
 node_modules/
 
-# Web 編譯產出物
-www/
-dist/
-
-# Android 編譯產出物
+# Android 編譯輸出與快取（重新 build 會自動產生）
 android/build/
-android/.gradle/
 android/app/build/
+android/.gradle/
+android/captures/
+android/local.properties
 
-# 系統隱藏檔
+# Android Studio 個人編輯器設定
+.idea/
+*.iml
+
+# iOS（如果之後有加 iOS 平台）
+ios/App/Pods/
+ios/App/build/
+ios/App/App.xcworkspace/xcuserdata/
+
+# 系統雜訊檔
 .DS_Store
+Thumbs.db
+
+# 備份/匯出的資料檔（含敏感資訊，不該進版本控制）
+*.json.bak
+vault-backup-*.json

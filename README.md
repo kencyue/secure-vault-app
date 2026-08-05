@@ -17,6 +17,7 @@
 secure-vault-app/
 ├── www/
 │   └── index.html        ← App 本體
+├── migration-seed.json   ← 幫你把 Tampermonkey 腳本裡的資料轉好的匯入檔
 ├── package.json
 ├── capacitor.config.json
 └── README.md

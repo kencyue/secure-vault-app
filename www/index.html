@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>密碼快捷面板</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = { darkMode: 'class', theme: { extend: { colors: { darkbg: '#0f172a', darkcard: '#1e293b' } } } }
+</script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@700&display=swap');
+  body { font-family:'Noto Sans TC',sans-serif; -webkit-tap-highlight-color:transparent; height:100dvh; width:100vw; overflow:hidden; background:#f8fafc; margin:0; }
+  .dark body { background:#0f172a; color:#f8fafc; }
+  .num-font { font-family:'JetBrains Mono',monospace; }
+  .glass-effect { background:rgba(255,255,255,0.9); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+  .dark .glass-effect { background:rgba(30,41,59,0.9); border-color:#334155; }
+  .app-container { height:100dvh; display:flex; flex-direction:column; }
+  .content-area { flex:1; overflow:hidden; position:relative; display:flex; flex-direction:column; }
+  .animate-up { animation:slideUp .2s ease-out; }
+  @keyframes slideUp { from{transform:translateY(8px);opacity:0;} to{transform:translateY(0);opacity:1;} }
+  .no-scrollbar::-webkit-scrollbar{display:none;} .no-scrollbar{-ms-overflow-style:none;scrollbar-width:none;}
+  .bubble { background:#eef2ff; color:#4f46e5; border:1px solid #c7d2fe; padding:6px 12px; border-radius:20px; font-size:12px; font-family:'JetBrains Mono',monospace; cursor:pointer; user-select:none; display:inline-flex; align-items:center; gap:6px; transition:all .15s; max-width:100%; box-sizing:border-box; }
+  .bubble:active { background:#4f46e5; color:#fff; }
+  .dark .bubble { background:#312e81; color:#a5b4fc; border-color:#4338ca; }
+  .dark .bubble:active { background:#4f46e5; color:#fff; }
+  #toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:rgba(15,23,42,0.92); color:#fff; padding:10px 20px; border-radius:20px; font-size:13px; font-weight:bold; opacity:0; pointer-events:none; transition:opacity .25s; z-index:1000; }
+  #toast.show { opacity:1; }
+  .sortable-ghost { opacity:1 !important; background:#f1f5f9 !important; border:2px dashed #cbd5e1 !important; }
+  .dark .sortable-ghost { background:#1e293b !important; border-color:#475569 !important; }
+  .sortable-ghost * { opacity:0 !important; visibility:hidden !important; }
+  .sortable-fallback { opacity:1 !important; background:#fff !important; box-shadow:0 20px 25px -5px rgba(0,0,0,.15) !important; border-radius:1rem !important; border:1px solid #e2e8f0 !important; cursor:grabbing !important; pointer-events:none; z-index:10000 !important; }
+  .dark .sortable-fallback { background:#1e293b !important; border-color:#475569 !important; color:#f8fafc; }
+  .drag-handle { touch-action:none; cursor:grab; padding:12px; margin:-12px 0; color:#cbd5e1; }
+  .dark .drag-handle { color:#64748b; }
+</style>
+</head>
+<body>
+
+  <div id="lock-screen" class="fixed inset-0 bg-slate-900 z-[200] flex flex-col items-center justify-center p-8">
+    <div class="mb-8 p-6 bg-indigo-500/20 rounded-[2.5rem]"><i data-lucide="lock-keyhole" class="w-16 h-16 text-indigo-400"></i></div>
+    <h1 class="text-white text-xl font-black tracking-tight mb-2">密碼快捷面板</h1>
+    <p id="lock-status" class="text-slate-400 text-xs font-bold mb-8 text-center">請驗證身分以解鎖</p>
+    <button id="unlock-btn" class="w-full max-w-xs bg-indigo-600 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-2 active:scale-95 transition shadow-xl">
+      <i data-lucide="fingerprint" class="w-5 h-5"></i> 解鎖
+    </button>
+  </div>
+
+  <div id="app-content" class="hidden app-container max-w-md mx-auto bg-slate-50 dark:bg-darkbg relative">
+    <header class="glass-effect shrink-0 px-5 pt-4 pb-3 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center z-30">
+      <h1 class="text-sm font-black text-slate-900 dark:text-white italic tracking-tighter">密碼快捷面板</h1>
+      <div class="flex items-center gap-2">
+        <button onclick="window.app.toggleSearch()" class="p-2 bg-slate-100 dark:bg-slate-700 rounded-lg text-slate-400 dark:text-slate-300 hover:text-indigo-600"><i data-lucide="search" class="w-4 h-4"></i></button>
+        <button onclick="window.app.lockNow()" class="p-2 bg-slate-100 dark:bg-slate-700 rounded-lg text-slate-400 dark:text-slate-300 hover:text-indigo-600"><i data-lucide="lock" class="w-4 h-4"></i></button>
+        <button onclick="window.app.switchView('settings')" class="p-2 bg-slate-100 dark:bg-slate-700 rounded-lg text-slate-400 dark:text-slate-300 hover:text-indigo-600"><i data-lucide="settings" class="w-4 h-4"></i></button>
+      </div>
+    </header>
+    <main id="main-view" class="content-area"></main>
+  </div>
+
+  <div id="toast"></div>
+  <input type="file" id="import-file-input" accept="application/json,.json" class="hidden" />
+
+<script type="module">
+  // ★★★ 除錯用：把任何沒被攔截的錯誤直接跳出來，方便在沒有開發者工具的手機上看到真正的錯誤內容 ★★★
+  window.addEventListener('error', (e) => {
+    alert('JS 錯誤：' + e.message + (e.lineno ? ('\n位置：第 ' + e.lineno + ' 行') : ''));
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const reason = e.reason;
+    const msg = (reason && reason.message) ? reason.message : (typeof reason === 'string' ? reason : JSON.stringify(reason));
+    alert('未處理的錯誤：' + msg);
+  });
+
+  const Plugins = (window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins : {};
+  const Filesystem = Plugins.Filesystem || null;
+  const BiometricAuth = Plugins.BiometricAuthNative || null;
+  const CapApp = Plugins.App || null;
+  const Directory = { Data: 'DATA', Cache: 'CACHE' };
+  const Encoding = { UTF8: 'utf8' };
+  const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const DATA_FILE = 'vault-data.json';
+
+  const webFallback = {
+    async readFile() { const raw = localStorage.getItem(DATA_FILE); if (!raw) throw new Error('none'); return { data: raw }; },
+    async writeFile({ data }) { localStorage.setItem(DATA_FILE, data); }
+  };
+  const storage = Filesystem || webFallback;
+
+  const generateId = () => 'id_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  let toastTimeout;
+  const showToast = (msg) => {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => t.classList.remove('show'), 1800);
+  };
+  const copyText = async (val, label) => {
+    try { await navigator.clipboard.writeText(val); showToast(`已複製：${label || '內容'}`); }
+    catch (e) { showToast('複製失敗'); }
+  };
+
+  window.app = {
+    state: {
+      groups: [],
+      activeView: 'vault',          // 'vault' | 'settings'
+      activeGroupId: null,
+      openItemIds: new Set(),
+      revealedFieldIds: new Set(),
+      searchActive: false,
+      searchQuery: '',
+      theme: localStorage.getItem('vault_theme') || 'default',
+      itemForm: null,                // { groupId, itemId|null, title, fields:[{id,label,value,hidden}] }
+      groupFormOpen: false,
+      locked: true
+    },
+
+    applyTheme() {
+      const t = this.state.theme;
+      const html = document.documentElement;
+      if (t === 'dark') html.classList.add('dark');
+      else if (t === 'light') html.classList.remove('dark');
+      else { window.matchMedia('(prefers-color-scheme: dark)').matches ? html.classList.add('dark') : html.classList.remove('dark'); }
+    },
+    setTheme(t) { this.state.theme = t; localStorage.setItem('vault_theme', t); this.applyTheme(); this.render(); },
+
+    async loadData() {
+      try {
+        const res = await storage.readFile({ path: DATA_FILE, directory: Directory.Data, encoding: Encoding.UTF8 });
+        const data = JSON.parse(res.data);
+        this.state.groups = data.groups || [];
+      } catch (e) {
+        this.state.groups = [];
+        await this.persist();
+      }
+      if (!this.state.activeGroupId && this.state.groups.length) this.state.activeGroupId = this.state.groups[0].id;
+    },
+    async persist() {
+      await storage.writeFile({ path: DATA_FILE, data: JSON.stringify({ version: 1, groups: this.state.groups }), directory: Directory.Data, encoding: Encoding.UTF8 });
+    },
+
+    // ---------- 解鎖 ----------
+    async authenticate() {
+      const setStatus = (msg) => { const el = document.getElementById('lock-status'); if (el) el.textContent = msg; };
+      if (!isNative || !BiometricAuth) {
+        setStatus('瀏覽器預覽模式（未啟用鎖定）');
+        this.unlock();
+        return;
+      }
+      try {
+        setStatus('請驗證身分以解鎖');
+        await BiometricAuth.internalAuthenticate({
+          reason: '請驗證身分以解鎖密碼面板',
+          cancelTitle: '取消',
+          allowDeviceCredential: true,
+          iosFallbackTitle: '使用裝置密碼',
+          androidTitle: '身分驗證',
+          androidSubtitle: '解鎖密碼快捷面板',
+          androidConfirmationRequired: false
+        });
+        this.unlock();
+      } catch (e) {
+        console.error('BiometricAuth error:', e);
+        const msg = (e && e.message) ? e.message : JSON.stringify(e);
+        setStatus('驗證失敗：' + msg);
+        alert('解鎖失敗，原因：\n' + msg + (e && e.code ? ('\n代碼：' + e.code) : ''));
+      }
+    },
+    unlock() {
+      this.state.locked = false;
+      document.getElementById('lock-screen').classList.add('hidden');
+      document.getElementById('app-content').classList.remove('hidden');
+      this.render();
+    },
+    lockNow() {
+      this.state.locked = true;
+      this.state.revealedFieldIds = new Set();
+      this.state.openItemIds = new Set();
+      document.getElementById('app-content').classList.add('hidden');
+      document.getElementById('lock-screen').classList.remove('hidden');
+      this.authenticate();
+    },
+
+    // ---------- 搜尋 ----------
+    toggleSearch() {
+      this.state.searchActive = !this.state.searchActive;
+      if (!this.state.searchActive) this.state.searchQuery = '';
+      this.render();
+      if (this.state.searchActive) setTimeout(() => { const el = document.getElementById('search-input'); if (el) el.focus(); }, 50);
+    },
+    setSearchQuery(v) { this.state.searchQuery = v; this.renderSearchResults(); },
+    getSearchResults() {
+      const q = this.state.searchQuery.trim().toLowerCase();
+      if (!q) return [];
+      const results = [];
+      this.state.groups.forEach(g => {
+        g.items.forEach(it => {
+          const hitTitle = it.title.toLowerCase().includes(q);
+          const hitField = (it.fields || []).some(f => (f.label || '').toLowerCase().includes(q));
+          if (hitTitle || hitField) results.push({ group: g, item: it });
+        });
+      });
+      return results;
+    },
+    renderSearchResults() {
+      const box = document.getElementById('search-results');
+      if (!box) return;
+      const results = this.getSearchResults();
+      if (!this.state.searchQuery.trim()) {
+        box.innerHTML = `<div class="text-center py-8 text-slate-300 dark:text-slate-600 text-[11px] font-bold">輸入標題或欄位名稱搜尋</div>`;
+        return;
+      }
+      if (results.length === 0) {
+        box.innerHTML = `<div class="text-center py-8 text-slate-300 dark:text-slate-600 text-xs font-bold">找不到符合的項目</div>`;
+        return;
+      }
+      box.innerHTML = results.map(({ group, item }) => this.renderItemCard(group, item)).join('');
+      lucide.createIcons();
+    },
+
+    // ---------- 畫面切換 ----------
+    switchView(v) { this.state.activeView = v; this.render(); },
+    switchGroupTab(id) { this.state.activeGroupId = id; this.state.searchActive = false; this.render(); },
+
+    render() {
+      const main = document.getElementById('main-view');
+      if (this.state.activeView === 'settings') this.renderSettings(main);
+      else this.renderVault(main);
+      this.syncModals();
+      lucide.createIcons();
+    },
+
+    // 統一管理彈窗：每次 render 都先清掉舊的，再依狀態決定要不要重新建立
+    // 這樣「儲存」「取消」後 state 被清空，彈窗一定會確實從畫面上移除
+    syncModals() {
+      document.getElementById('group-form-modal')?.remove();
+      document.getElementById('item-form-modal')?.remove();
+      if (this.state.groupFormOpen) this.renderGroupFormModal();
+      if (this.state.itemForm) this.renderItemFormModal();
+    },
+
+    // ---------- 主畫面 ----------
+    renderVault(container) {
+      const s = this.state;
+
+      if (s.searchActive) {
+        container.innerHTML = `
+        <div class="flex flex-col h-full animate-up">
+          <div class="p-5 pb-2 shrink-0">
+            <div class="flex items-center gap-2 mb-2">
+              <button onclick="window.app.toggleSearch()" class="p-2 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300"><i data-lucide="arrow-left" class="w-4 h-4"></i></button>
+              <div class="flex-1 relative">
+                <input id="search-input" type="text" placeholder="搜尋標題 / 欄位名稱..." value="${s.searchQuery}" oninput="window.app.setSearchQuery(this.value)" class="w-full bg-white dark:bg-darkcard dark:text-white rounded-xl py-3 pl-10 pr-4 text-xs font-bold border border-slate-200 dark:border-slate-700 outline-none focus:border-indigo-400" />
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+              </div>
+            </div>
+          </div>
+          <div class="flex-1 overflow-y-auto p-5 pt-2 no-scrollbar"><div id="search-results" class="space-y-2"></div></div>
+        </div>`;
+        this.renderSearchResults();
+        return;
+      }
+
+      if (!s.groups.length) {
+        container.innerHTML = `
+        <div class="flex-1 flex flex-col items-center justify-center p-8 text-center animate-up">
+          <i data-lucide="folder-plus" class="w-10 h-10 text-slate-300 dark:text-slate-600 mb-3"></i>
+          <p class="text-xs font-bold text-slate-400 dark:text-slate-500 mb-4">還沒有任何分類，先建立一個吧</p>
+          <button onclick="window.app.openGroupForm()" class="bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-xs font-bold">＋ 新增分類</button>
+        </div>`;
+        return;
+      }
+
+      if (!s.groups.find(g => g.id === s.activeGroupId)) s.activeGroupId = s.groups[0].id;
+      const activeGroup = s.groups.find(g => g.id === s.activeGroupId);
+      const sameTabAsBefore = this._lastRenderedGroupId === s.activeGroupId;
+      const prevScroll = sameTabAsBefore ? (document.getElementById('vault-scroll-area')?.scrollTop || 0) : 0;
+      this._lastRenderedGroupId = s.activeGroupId;
+
+      container.innerHTML = `
+      <div class="flex flex-col h-full">
+        <div class="px-5 pt-3 pb-2 shrink-0 border-b border-slate-100 dark:border-slate-800">
+          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2">
+            ${s.groups.map(g => `
+              <button onclick="window.app.switchGroupTab('${g.id}')" class="shrink-0 px-4 py-2 rounded-full text-xs font-bold transition ${g.id === s.activeGroupId ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}">${g.name}</button>
+            `).join('')}
+            <button onclick="window.app.openGroupForm()" class="shrink-0 w-8 h-8 flex items-center justify-center rounded-full bg-slate-50 dark:bg-slate-800 text-slate-400 border border-dashed border-slate-300 dark:border-slate-600"><i data-lucide="plus" class="w-4 h-4"></i></button>
+          </div>
+        </div>
+        <div id="vault-scroll-area" class="flex-1 overflow-y-auto p-5 pt-3 pb-24 no-scrollbar">
+          <div id="item-list" class="space-y-2">
+            ${(activeGroup.items || []).map(it => this.renderItemCard(activeGroup, it)).join('')}
+          </div>
+          <button onclick="window.app.openItemForm('${activeGroup.id}')" class="w-full mt-3 py-3 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 text-xs font-bold hover:border-indigo-300 hover:text-indigo-500 transition">＋ 新增項目</button>
+        </div>
+      </div>`;
+
+      const scrollArea = document.getElementById('vault-scroll-area');
+      if (scrollArea) scrollArea.scrollTop = prevScroll;
+
+      const list = document.getElementById('item-list');
+      if (list) {
+        new Sortable(list, {
+          handle: '.drag-handle', animation: 300, forceFallback: true, fallbackOnBody: true,
+          scroll: true, ghostClass: 'sortable-ghost', dragClass: 'sortable-drag',
+          onEnd: () => this.updateItemOrder(activeGroup.id)
+        });
+      }
+    },
+
+    renderItemCard(group, item) {
+      const s = this.state;
+      const isOpen = s.openItemIds.has(item.id);
+      const hasFields = item.fields && item.fields.length > 0;
+      return `
+      <div data-id="${item.id}" class="bg-white dark:bg-darkcard rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+        <div class="flex items-center px-1">
+          <div class="drag-handle text-slate-300 dark:text-slate-600"><i data-lucide="grip-vertical" class="w-4 h-4"></i></div>
+          <button onclick="${hasFields ? `window.app.toggleItemOpen('${item.id}')` : `window.app.quickCopy('${item.id}','${group.id}')`}" class="flex-1 flex items-center justify-between py-3 pr-2 text-left">
+            <span class="font-bold text-sm text-slate-700 dark:text-slate-200">${item.title}</span>
+            ${hasFields ? `<i data-lucide="chevron-${isOpen ? 'up' : 'down'}" class="w-4 h-4 text-slate-300"></i>` : `<i data-lucide="copy" class="w-3.5 h-3.5 text-slate-300"></i>`}
+          </button>
+          <button onclick="window.app.openItemForm('${group.id}','${item.id}')" class="w-10 h-10 flex items-center justify-center text-slate-300 hover:text-indigo-500"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+          <button onclick="window.app.deleteItem('${group.id}','${item.id}')" class="w-10 h-10 flex items-center justify-center text-slate-300 hover:text-rose-500 mr-1"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+        </div>
+        ${hasFields && isOpen ? `
+        <div class="px-4 pb-4 pt-1 flex flex-wrap gap-2 border-t border-slate-50 dark:border-slate-800">
+          ${item.fields.map(f => this.renderFieldBubble(f)).join('')}
+        </div>` : ''}
+      </div>`;
+    },
+
+    renderFieldBubble(f) {
+      const revealed = this.state.revealedFieldIds.has(f.id);
+      const showReal = !f.hidden || revealed;
+      const display = showReal ? f.value : '••••••••';
+      const label = f.label ? `<span class="opacity-60 mr-1 shrink-0">${f.label}</span>` : '';
+      const eyeIcon = f.hidden ? `<i data-lucide="${revealed ? 'eye-off' : 'eye'}" onclick="event.stopPropagation(); window.app.toggleReveal('${f.id}')" class="w-3.5 h-3.5 opacity-70 shrink-0"></i>` : '';
+      return `<div id="bubble-${f.id}" class="bubble" onclick="window.app.copyField('${f.id}')">${label}<span class="break-all">${display}</span>${eyeIcon}</div>`;
+    },
+
+    findField(fieldId) {
+      for (const g of this.state.groups) for (const it of (g.items || [])) {
+        const f = (it.fields || []).find(x => x.id === fieldId);
+        if (f) return f;
+      }
+      return null;
+    },
+
+    toggleItemOpen(itemId) {
+      const s = this.state;
+      s.openItemIds.has(itemId) ? s.openItemIds.delete(itemId) : s.openItemIds.add(itemId);
+      this.render();
+    },
+    toggleReveal(fieldId) {
+      const s = this.state;
+      s.revealedFieldIds.has(fieldId) ? s.revealedFieldIds.delete(fieldId) : s.revealedFieldIds.add(fieldId);
+
+      // 只更新這一顆 bubble，不整頁 render，避免項目多時捲動位置跳動、畫面閃爍
+      const el = document.getElementById(`bubble-${fieldId}`);
+      const field = this.findField(fieldId);
+      if (el && field) {
+        el.outerHTML = this.renderFieldBubble(field);
+        lucide.createIcons();
+      } else {
+        this.render();
+      }
+    },
+    copyField(fieldId) {
+      for (const g of this.state.groups) for (const it of (g.items || [])) {
+        const f = (it.fields || []).find(x => x.id === fieldId);
+        if (f) return copyText(f.value, f.label || it.title);
+      }
+    },
+    quickCopy(itemId, groupId) {
+      const g = this.state.groups.find(x => x.id === groupId);
+      const it = g && g.items.find(x => x.id === itemId);
+      if (it) copyText(it.title, it.title);
+    },
+
+    // ---------- 分類（分頁）CRUD ----------
+    openGroupForm() { this.state.groupFormOpen = true; this.render(); },
+    closeGroupForm() { this.state.groupFormOpen = false; this.render(); },
+    renderGroupFormModal() {
+      if (!this.state.groupFormOpen) return;
+      const wrap = document.createElement('div');
+      wrap.id = 'group-form-modal';
+      wrap.className = 'fixed inset-0 bg-black/25 z-[150] flex items-end';
+      wrap.innerHTML = `
+        <div class="bg-white dark:bg-darkcard w-full max-w-md mx-auto rounded-t-[2rem] p-6 animate-up shadow-2xl">
+          <h3 class="font-black text-slate-800 dark:text-white text-base mb-4">新增分類</h3>
+          <input id="new-group-name" placeholder="分類名稱，例如：社群帳號" class="w-full bg-slate-50 dark:bg-slate-700 dark:text-white p-3.5 rounded-xl text-sm font-bold mb-4 outline-none border border-slate-200 dark:border-slate-600 focus:border-indigo-400" />
+          <div class="flex gap-2">
+            <button onclick="window.app.saveGroup()" class="flex-1 bg-indigo-600 text-white py-4 rounded-xl font-bold text-sm active:scale-95 transition">儲存</button>
+            <button onclick="window.app.closeGroupForm()" class="flex-1 bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 py-4 rounded-xl font-bold text-sm active:scale-95 transition">取消</button>
+          </div>
+        </div>`;
+      document.body.appendChild(wrap);
+      setTimeout(() => document.getElementById('new-group-name')?.focus(), 50);
+    },
+    async saveGroup() {
+      const name = document.getElementById('new-group-name').value.trim();
+      if (!name) return;
+      const order = this.state.groups.length;
+      const id = generateId();
+      this.state.groups.push({ id, name, order, items: [] });
+      this.state.activeGroupId = id;
+      await this.persist();
+      document.getElementById('group-form-modal')?.remove();
+      this.state.groupFormOpen = false;
+      this.render();
+    },
+    async deleteGroup(id) {
+      if (!confirm('刪除這個分類？裡面的項目也會一併刪除。')) return;
+      this.state.groups = this.state.groups.filter(g => g.id !== id);
+      if (this.state.activeGroupId === id) this.state.activeGroupId = this.state.groups[0]?.id || null;
+      await this.persist();
+      this.render();
+    },
+    async renameGroup(id) {
+      const g = this.state.groups.find(x => x.id === id);
+      if (!g) return;
+      const name = prompt('分類名稱', g.name);
+      if (!name) return;
+      g.name = name.trim();
+      await this.persist();
+      this.render();
+    },
+    async updateGroupOrder() {
+      const list = document.getElementById('settings-group-list');
+      if (!list) return;
+      [...list.querySelectorAll('[data-id]')].forEach((el, idx) => {
+        const g = this.state.groups.find(x => x.id === el.getAttribute('data-id'));
+        if (g) g.order = idx;
+      });
+      this.state.groups.sort((a, b) => (a.order || 0) - (b.order || 0));
+      await this.persist();
+    },
+    async updateItemOrder(groupId) {
+      const list = document.getElementById('item-list');
+      if (!list) return;
+      const g = this.state.groups.find(x => x.id === groupId);
+      if (!g) return;
+      const idOrder = [...list.querySelectorAll('[data-id]')].map(el => el.getAttribute('data-id'));
+      g.items.sort((a, b) => idOrder.indexOf(a.id) - idOrder.indexOf(b.id));
+      g.items.forEach((it, idx) => it.order = idx);
+      await this.persist();
+    },
+
+    // ---------- 項目（帳號）CRUD ----------
+    openItemForm(groupId, itemId) {
+      if (itemId) {
+        const g = this.state.groups.find(x => x.id === groupId);
+        const it = g.items.find(x => x.id === itemId);
+        this.state.itemForm = { groupId, itemId, title: it.title, fields: it.fields.map(f => ({ ...f })) };
+      } else {
+        this.state.itemForm = { groupId, itemId: null, title: '', fields: [] };
+      }
+      this.render();
+    },
+    closeItemForm() { this.state.itemForm = null; this.render(); },
+    addFieldRow() {
+      this.state.itemForm.fields.push({ id: generateId(), label: '', value: '', hidden: false });
+      this.render();
+    },
+    removeFieldRow(fieldId) {
+      this.state.itemForm.fields = this.state.itemForm.fields.filter(f => f.id !== fieldId);
+      this.render();
+    },
+    updateDraftTitle(v) { if (this.state.itemForm) this.state.itemForm.title = v; },
+    updateDraftField(fieldId, key, v) {
+      const f = this.state.itemForm.fields.find(x => x.id === fieldId);
+      if (f) f[key] = v;
+    },
+    toggleDraftHidden(fieldId) {
+      const f = this.state.itemForm.fields.find(x => x.id === fieldId);
+      if (!f) return;
+      f.hidden = !f.hidden;
+
+      // 只更新這一顆眼睛按鈕，不整頁 render，避免彈窗被整個重建
+      // （重建會連 Sortable 一起重新初始化，並讓彈窗捲動位置跳回最上面，看起來像閃一下重新整理）
+      const row = document.querySelector(`#item-fields-list [data-id="${fieldId}"]`);
+      const btn = row && row.querySelector('button[onclick*="toggleDraftHidden"]');
+      if (btn) {
+        btn.className = `w-10 h-10 shrink-0 flex items-center justify-center rounded-lg ${f.hidden ? 'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-slate-100 text-slate-400 dark:bg-slate-700'}`;
+        btn.innerHTML = `<i data-lucide="${f.hidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        lucide.createIcons();
+      } else {
+        this.render();
+      }
+    },
+    async saveItem() {
+      const form = this.state.itemForm;
+      if (!form.title.trim()) { showToast('請輸入標題'); return; }
+      const g = this.state.groups.find(x => x.id === form.groupId);
+      const cleanFields = form.fields.filter(f => f.value.trim() !== '');
+      if (form.itemId) {
+        const it = g.items.find(x => x.id === form.itemId);
+        it.title = form.title.trim();
+        it.fields = cleanFields;
+      } else {
+        g.items.push({ id: generateId(), title: form.title.trim(), order: g.items.length, fields: cleanFields });
+      }
+      await this.persist();
+      this.state.itemForm = null;
+      this.render();
+    },
+    async deleteItem(groupId, itemId) {
+      if (!confirm('刪除這個項目？')) return;
+      const g = this.state.groups.find(x => x.id === groupId);
+      g.items = g.items.filter(x => x.id !== itemId);
+      await this.persist();
+      this.render();
+    },
+
+    renderItemFormModal() {
+      const form = this.state.itemForm;
+      if (!form) return;
+      const wrap = document.createElement('div');
+      wrap.id = 'item-form-modal';
+      wrap.className = 'fixed inset-0 bg-black/25 z-[150] flex items-end';
+      wrap.innerHTML = `
+        <div class="bg-white dark:bg-darkcard w-full max-w-md mx-auto rounded-t-[2rem] p-6 max-h-[85vh] overflow-y-auto no-scrollbar animate-up shadow-2xl">
+          <h3 class="font-black text-slate-800 dark:text-white text-base mb-4">${form.itemId ? '編輯項目' : '新增項目'}</h3>
+          <input id="item-title-input" placeholder="標題，例如：台新信用卡" value="${form.title}" oninput="window.app.updateDraftTitle(this.value)" class="w-full bg-slate-50 dark:bg-slate-700 dark:text-white p-3.5 rounded-xl text-sm font-bold mb-3 outline-none border border-slate-200 dark:border-slate-600 focus:border-indigo-400" />
+          <div id="item-fields-list" class="space-y-2.5 mb-3">
+            ${form.fields.map(f => `
+              <div data-id="${f.id}" class="flex items-center gap-1 bg-slate-50 dark:bg-slate-800 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700">
+                <div class="drag-handle shrink-0 text-slate-300 dark:text-slate-600"><i data-lucide="grip-vertical" class="w-4 h-4"></i></div>
+                <input placeholder="標籤(選填)" value="${f.label}" oninput="window.app.updateDraftField('${f.id}','label',this.value)" class="w-16 shrink-0 bg-white dark:bg-slate-700 dark:text-white text-sm p-2.5 rounded-lg outline-none border border-slate-200 dark:border-slate-600" />
+                <input placeholder="內容" value="${f.value}" oninput="window.app.updateDraftField('${f.id}','value',this.value)" class="flex-1 min-w-0 bg-white dark:bg-slate-700 dark:text-white text-sm p-2.5 rounded-lg outline-none border border-slate-200 dark:border-slate-600 num-font" />
+                <button onclick="window.app.toggleDraftHidden('${f.id}')" class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg ${f.hidden ? 'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-slate-100 text-slate-400 dark:bg-slate-700'}"><i data-lucide="${f.hidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i></button>
+                <button onclick="window.app.removeFieldRow('${f.id}')" class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg bg-rose-50 text-rose-400 dark:bg-rose-900/30"><i data-lucide="x" class="w-4 h-4"></i></button>
+              </div>`).join('')}
+          </div>
+          <button onclick="window.app.addFieldRow()" class="w-full py-3 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 text-slate-400 text-sm font-bold mb-4 active:scale-95 transition">＋ 新增欄位</button>
+          <div class="flex gap-2">
+            <button onclick="window.app.saveItem()" class="flex-1 bg-indigo-600 text-white py-4 rounded-xl font-bold text-sm active:scale-95 transition">儲存</button>
+            <button onclick="window.app.closeItemForm()" class="flex-1 bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 py-4 rounded-xl font-bold text-sm active:scale-95 transition">取消</button>
+          </div>
+        </div>`;
+      document.body.appendChild(wrap);
+      const fieldsList = document.getElementById('item-fields-list');
+      if (fieldsList) {
+        new Sortable(fieldsList, {
+          handle: '.drag-handle', animation: 300, forceFallback: true, fallbackOnBody: true,
+          scroll: true, ghostClass: 'sortable-ghost', dragClass: 'sortable-drag',
+          onEnd: () => this.updateFieldOrder()
+        });
+      }
+    },
+    updateFieldOrder() {
+      const list = document.getElementById('item-fields-list');
+      if (!list || !this.state.itemForm) return;
+      const idOrder = [...list.querySelectorAll('[data-id]')].map(el => el.getAttribute('data-id'));
+      const form = this.state.itemForm;
+      form.fields.sort((a, b) => idOrder.indexOf(a.id) - idOrder.indexOf(b.id));
+    },
+
+    // ---------- 設定 ----------
+    renderSettings(container) {
+      const s = this.state;
+      container.innerHTML = `
+      <div class="flex flex-col h-full animate-up p-5 overflow-y-auto no-scrollbar pb-10">
+        <div class="flex items-center gap-3 mb-8">
+          <button onclick="window.app.switchView('vault')" class="p-2 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300"><i data-lucide="arrow-left" class="w-5 h-5"></i></button>
+          <h2 class="text-2xl font-black text-slate-800 dark:text-white">設定</h2>
+        </div>
+        <div class="space-y-6">
+          <div class="bg-slate-50 dark:bg-darkcard p-5 rounded-3xl border border-slate-100 dark:border-slate-700">
+            <div class="flex items-center gap-2 mb-4 text-slate-500 dark:text-slate-400 font-bold text-sm"><i data-lucide="palette" class="w-4 h-4"></i> 網頁色系</div>
+            <div class="grid grid-cols-3 gap-2">
+              ${['default','dark','light'].map(t => `<button onclick="window.app.setTheme('${t}')" class="py-2 rounded-xl text-xs font-bold border ${s.theme===t?'bg-indigo-600 text-white border-indigo-600':'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300 border-slate-200 dark:border-slate-600'}">${t==='default'?'跟隨系統':t==='dark'?'暗色':'亮色'}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="bg-slate-50 dark:bg-darkcard p-5 rounded-3xl border border-slate-100 dark:border-slate-700">
+            <div class="flex items-center gap-2 mb-2 text-slate-500 dark:text-slate-400 font-bold text-sm"><i data-lucide="shield-check" class="w-4 h-4"></i> 鎖定方式</div>
+            <p class="text-[10px] text-slate-400 leading-relaxed mb-3">${isNative ? '已啟用：生物辨識（指紋/臉部），無法使用時自動改用裝置密碼/PIN。' : '瀏覽器預覽模式：實機安裝後才會啟用鎖定。'}</p>
+            <button onclick="window.app.lockNow()" class="w-full py-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">立即鎖定測試</button>
+          </div>
+
+          <div class="bg-slate-50 dark:bg-darkcard p-5 rounded-3xl border border-slate-100 dark:border-slate-700">
+            <div class="flex items-center gap-2 mb-3 text-slate-500 dark:text-slate-400 font-bold text-sm"><i data-lucide="layers" class="w-4 h-4"></i> 管理分類</div>
+            <div id="settings-group-list" class="space-y-2 mb-3">
+              ${s.groups.map(g => `
+                <div data-id="${g.id}" class="bg-white dark:bg-slate-800 p-2 rounded-xl flex items-center border border-slate-100 dark:border-slate-700">
+                  <div class="drag-handle text-slate-300 dark:text-slate-600"><i data-lucide="grip-vertical" class="w-4 h-4"></i></div>
+                  <span class="flex-1 text-xs font-bold text-slate-600 dark:text-slate-300">${g.name}</span>
+                  <button onclick="window.app.renameGroup('${g.id}')" class="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-indigo-500"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                  <button onclick="window.app.deleteGroup('${g.id}')" class="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-rose-500"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>`).join('')}
+            </div>
+            <button onclick="window.app.switchView('vault'); window.app.openGroupForm();" class="w-full py-2.5 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 text-slate-400 text-xs font-bold">＋ 新增分類</button>
+          </div>
+
+          <div class="bg-slate-50 dark:bg-darkcard p-5 rounded-3xl border border-slate-100 dark:border-slate-700">
+            <div class="flex items-center gap-2 mb-2 text-slate-500 dark:text-slate-400 font-bold text-sm"><i data-lucide="hard-drive-download" class="w-4 h-4"></i> 資料備份</div>
+            <p class="text-[10px] text-slate-400 leading-relaxed mb-4">資料只存在這台裝置。定期匯出備份檔，換機或誤刪時可以匯入還原。</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="window.app.exportBackup()" class="py-3 rounded-xl text-xs font-bold bg-indigo-600 text-white flex items-center justify-center gap-1.5"><i data-lucide="upload" class="w-3.5 h-3.5"></i>匯出備份檔</button>
+              <button onclick="window.app.triggerImport()" class="py-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5"></i>匯入備份檔</button>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 dark:bg-darkcard p-5 rounded-3xl border border-slate-100 dark:border-slate-700">
+            <div class="flex items-center gap-2 mb-3 text-slate-500 dark:text-slate-400 font-bold text-sm"><i data-lucide="bug" class="w-4 h-4"></i> 偵錯資訊</div>
+            <div class="space-y-1.5 text-[10px] font-mono">
+              <div class="flex justify-between"><span class="text-slate-400">isNativePlatform</span><span class="font-bold ${isNative ? 'text-emerald-500' : 'text-rose-500'}">${isNative}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Filesystem 外掛</span><span class="font-bold ${Filesystem ? 'text-emerald-500' : 'text-rose-500'}">${Filesystem ? '已偵測到' : '未偵測到'}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">BiometricAuth 外掛</span><span class="font-bold ${BiometricAuth ? 'text-emerald-500' : 'text-rose-500'}">${BiometricAuth ? '已偵測到' : '未偵測到'}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Share 外掛</span><span class="font-bold ${Plugins.Share ? 'text-emerald-500' : 'text-rose-500'}">${Plugins.Share ? '已偵測到' : '未偵測到'}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">App 外掛</span><span class="font-bold ${CapApp ? 'text-emerald-500' : 'text-rose-500'}">${CapApp ? '已偵測到' : '未偵測到'}</span></div>
+            </div>
+            ${(!BiometricAuth && isNative) ? `<p class="text-[10px] text-rose-500 font-bold mt-3 leading-relaxed">⚠️ 沒偵測到 BiometricAuth，這就是為什麼鎖定沒作用。請在專案資料夾執行 npm install 後再 npx cap sync，並確認同步訊息裡有列出 @aparajita/capacitor-biometric-auth。</p>` : ''}
+          </div>
+        </div>
+      </div>`;
+      const list = document.getElementById('settings-group-list');
+      if (list) {
+        new Sortable(list, { handle: '.drag-handle', animation: 300, forceFallback: true, fallbackOnBody: true, scroll: true, ghostClass: 'sortable-ghost', onEnd: () => this.updateGroupOrder() });
+      }
+    },
+
+    // ---------- 備份 ----------
+    async exportBackup() {
+      const jsonStr = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), groups: this.state.groups }, null, 2);
+      const fileName = `vault-backup-${new Date().toISOString().slice(0,10)}.json`;
+      if (isNative && Filesystem) {
+        const Share = Plugins.Share;
+        await Filesystem.writeFile({ path: fileName, data: jsonStr, directory: Directory.Cache, encoding: Encoding.UTF8 });
+        const uri = await Filesystem.getUri({ path: fileName, directory: Directory.Cache });
+        if (Share) await Share.share({ title: '密碼面板備份', url: uri.uri });
+        else showToast('備份檔已產生：' + uri.uri);
+      } else {
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = fileName; a.click();
+        URL.revokeObjectURL(url);
+      }
+    },
+    triggerImport() { document.getElementById('import-file-input').click(); },
+    async handleImportFile(file) {
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (!Array.isArray(data.groups)) throw new Error('bad schema');
+        const merge = confirm('要「合併」匯入的資料嗎？\n\n確定＝合併（保留現有分類與項目）\n取消＝覆蓋（清空現有資料，改用匯入的檔案）');
+        if (merge) {
+          const existingIds = new Set(this.state.groups.map(g => g.id));
+          data.groups.forEach(g => { if (!existingIds.has(g.id)) this.state.groups.push(g); });
+        } else {
+          this.state.groups = data.groups;
+        }
+        await this.persist();
+        showToast('匯入完成！');
+        this.render();
+      } catch (e) {
+        showToast('檔案格式錯誤，匯入失敗');
+      }
+    }
+  };
+
+  document.getElementById('import-file-input').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (file) window.app.handleImportFile(file);
+    e.target.value = '';
+  });
+  document.getElementById('unlock-btn').addEventListener('click', () => window.app.authenticate());
+
+  if (CapApp) {
+    CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive) {
+        window.app.state.locked = true;
+      } else if (window.app.state.locked) {
+        document.getElementById('app-content').classList.add('hidden');
+        document.getElementById('lock-screen').classList.remove('hidden');
+        window.app.authenticate();
+      }
+    });
+  }
+
+  (async function boot() {
+    window.app.applyTheme();
+    await window.app.loadData();
+    lucide.createIcons();
+    await window.app.authenticate();
+  })();
+</script>
+</body>
+</html>
