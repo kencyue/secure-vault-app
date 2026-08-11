@@ -4,14 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>密碼快捷面板</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script>
-  tailwind.config = { darkMode: 'class', theme: { extend: { colors: { darkbg: '#0f172a', darkcard: '#1e293b' } } } }
-</script>
-<script src="https://unpkg.com/lucide@latest"></script>
-<script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+<link rel="stylesheet" href="./vendor/tailwind.min.css">
+<link rel="stylesheet" href="./vendor/fonts/fonts.css">
+<script src="./vendor/lucide.min.js"></script>
+<script src="./vendor/Sortable.min.js"></script>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@700&display=swap');
   body { font-family:'Noto Sans TC',sans-serif; -webkit-tap-highlight-color:transparent; height:100dvh; width:100vw; overflow:hidden; background:#f8fafc; margin:0; }
   .dark body { background:#0f172a; color:#f8fafc; }
   .num-font { font-family:'JetBrains Mono',monospace; }
