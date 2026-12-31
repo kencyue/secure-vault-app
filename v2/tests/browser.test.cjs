@@ -93,6 +93,15 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  await mp.evaluate(()=>mockBackground());await mp.getByRole('heading',{name:'解鎖密碼庫'}).waitFor();await mobile.close();
  console.log('PASS: simulated native picker cancel and legacy merge, biometric enrollment/unlock, normal background lock');
  if(process.env.VAULT_SCREENSHOT){await page.screenshot({path:process.env.VAULT_SCREENSHOT});}
+ await page.getByRole('button',{name:'設定',exact:true}).click();await page.getByRole('button',{name:/變更主密碼/}).click();
+ await page.getByLabel('目前主密碼',{exact:true}).fill('fake browser integration passphrase');
+ await page.getByLabel('新主密碼（至少 14 字元）',{exact:true}).fill('fake modified browser passphrase');
+ await page.getByLabel('再次輸入新主密碼',{exact:true}).fill('fake modified browser passphrase');
+ await page.getByRole('button',{name:'儲存變更',exact:true}).click();
+ await page.getByRole('heading',{name:'解鎖密碼庫'}).waitFor();
+ await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');await page.getByRole('button',{name:'解鎖',exact:true}).last().click();
+ await page.getByRole('button',{name:/Legacy test entry/}).waitFor();
+ console.log('PASS: settings master password change and new login preserve synced data');
  assert.deepEqual(errors,[]);
  const raw=await page.evaluate(()=>JSON.stringify(localStorage));assert(!raw.includes('FAKE_BROWSER_SECRET'));
  console.log('PASS: Chromium desktop/mobile UI, encrypted setup and save, masked secret, offline master unlock, resync');
