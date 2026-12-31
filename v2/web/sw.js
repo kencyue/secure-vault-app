@@ -1,4 +1,4 @@
-const CACHE='secure-vault-shell-v2-6';
+const CACHE='secure-vault-shell-v2-7';
 const ASSETS=['/','/index.html','/style.css','/app.mjs','/crypto.mjs','/model.mjs','/passkey.mjs','/cache.mjs','/native.mjs','/native-config.mjs','/argon2.umd.min.js','/sortable.min.js','/manifest.json'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('secure-vault-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

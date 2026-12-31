@@ -39,3 +39,11 @@ export function reorderItems(vault,groupId,orderedIds){
  if(byId.size!==group.items.length||orderedIds.some(id=>!byId.has(id)))throw Error('排序資料已變更');
  return {...vault,groups:vault.groups.map(g=>g.id===groupId?{...g,items:orderedIds.map(id=>byId.get(id))}:g)};
 }
+
+export function reorderFields(vault,groupId,itemId,orderedIds){
+ const group=vault.groups.find(g=>g.id===groupId),item=group?.items.find(i=>i.id===itemId);
+ if(!item||!Array.isArray(orderedIds)||orderedIds.length!==item.fields.length||new Set(orderedIds).size!==orderedIds.length)throw Error('欄位排序資料已變更');
+ const byId=new Map(item.fields.map(f=>[f.id,f]));
+ if(byId.size!==item.fields.length||orderedIds.some(id=>!byId.has(id)))throw Error('欄位排序資料已變更');
+ return {...vault,groups:vault.groups.map(g=>g.id===groupId?{...g,items:g.items.map(i=>i.id===itemId?{...i,fields:orderedIds.map(id=>byId.get(id))}:i)}:g)};
+}

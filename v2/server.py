@@ -2,6 +2,7 @@
 import argparse, base64, hashlib, hmac, json, os, re, secrets, sqlite3, uuid, sys, time, threading, subprocess, tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from http.cookies import SimpleCookie, CookieError
 
 MAX=8*1024*1024
 UUID=re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
@@ -107,10 +108,50 @@ class Gateway:
                 if os.path.exists(tmp):os.unlink(tmp)
         return {'changed':True}
 
+class TrustedDevices:
+    """Revocable outer-gateway sessions; never store vault keys or passwords."""
+    NAME='__Host-vault_device'
+    TTL=30*24*60*60
+    def __init__(self,path,gateway):
+        self.path=path;self.gateway=gateway
+        with self.db() as d:
+            d.execute('CREATE TABLE IF NOT EXISTS device (token TEXT PRIMARY KEY, expires INTEGER NOT NULL, gateway TEXT NOT NULL)')
+    def db(self):return sqlite3.connect(self.path,timeout=5)
+    def fingerprint(self):return hashlib.sha256(self.gateway.path.read_bytes()).hexdigest()
+    def parse(self,header):
+        try:
+            c=SimpleCookie();c.load(header or '');v=c.get(self.NAME)
+            return v.value if v and re.fullmatch(r'[A-Za-z0-9_-]{43}',v.value) else ''
+        except (CookieError,ValueError):return ''
+    def valid(self,header):
+        token=self.parse(header)
+        if not token:return False
+        with self.db() as d:
+            row=d.execute('SELECT expires,gateway FROM device WHERE token=?',(digest(token),)).fetchone()
+        return bool(row and row[0]>time.time() and hmac.compare_digest(row[1],self.fingerprint()))
+    def issue(self,header):
+        token=secrets.token_urlsafe(32);now=int(time.time());fp=self.fingerprint()
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            d.execute('DELETE FROM device WHERE expires<=? OR gateway!=? OR token=?',(now,fp,digest(self.parse(header))))
+            d.execute('INSERT INTO device VALUES(?,?,?)',(digest(token),now+self.TTL,fp))
+            d.execute('DELETE FROM device WHERE token IN (SELECT token FROM device ORDER BY expires DESC,rowid DESC LIMIT -1 OFFSET 20)')
+        return self.cookie(token,self.TTL)
+    def revoke(self,header,all_devices=False):
+        with self.db() as d:
+            if all_devices:d.execute('DELETE FROM device')
+            else:d.execute('DELETE FROM device WHERE token=?',(digest(self.parse(header)),))
+        return self.cookie('',0)
+    @classmethod
+    def cookie(cls,token,age):
+        return f'{cls.NAME}={token}; Max-Age={age}; Path=/; Secure; HttpOnly; SameSite=Strict'
+
 class Handler(BaseHTTPRequestHandler):
     store=None
     passkeys=None
     gateway=None
+    trusted=None
+    origin=None
     rate_lock=threading.Lock()
     rates={}
     def rate(self):
@@ -123,9 +164,10 @@ class Handler(BaseHTTPRequestHandler):
         return True
     web=Path(__file__).parent/'web'
     def log_message(self,*args): pass # never log URLs or credentials
-    def reply(self,code,body,ctype='application/json'):
+    def reply(self,code,body,ctype='application/json',cookie=None):
         raw=canon(body).encode() if ctype=='application/json' else body
         self.send_response(code);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)))
+        if cookie:self.send_header('Set-Cookie',cookie)
         self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");self.end_headers();self.wfile.write(raw)
     def auth(self):
         s=self.headers.get('X-Vault-Authorization') or self.headers.get('Authorization','');return s[7:] if s.startswith('Bearer ') else ''
@@ -137,6 +179,9 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self):
         path=self.path.split('?')[0]; method=self.command
         try:
+            if method=='GET' and path=='/internal/trusted-device':
+                valid=self.trusted and self.trusted.valid(self.headers.get('Cookie'))
+                return self.reply(200 if valid else 403,{})
             if method=='GET' and path=='/health': return self.reply(200,{'status':'development'})
             if method=='GET' and path in ('/','/index.html','/style.css','/app.mjs','/crypto.mjs','/model.mjs','/argon2.umd.min.js','/sortable.min.js','/passkey.mjs','/cache.mjs','/native.mjs','/native-config.mjs','/sw.js','/manifest.json'):
                 name='index.html' if path=='/' else path[1:]; f=self.web/name
@@ -144,6 +189,17 @@ class Handler(BaseHTTPRequestHandler):
                 mime={'html':'text/html; charset=utf-8','css':'text/css','mjs':'text/javascript','js':'text/javascript','json':'application/manifest+json'}[name.split('.')[-1]]
                 return self.reply(200,f.read_bytes(),mime)
             if path.startswith('/api/') and not self.rate():return self.reply(429,{'error':'rate limit'})
+            td=re.fullmatch(r'/api/trusted-device/([0-9a-f-]+)',path)
+            if td and UUID.fullmatch(td[1]):
+                if not self.trusted:return self.reply(503,{'error':'not configured'})
+                if method!='POST':return self.reply(405,{'error':'method'})
+                if self.headers.get('Origin')!=self.origin:raise Denied()
+                self.store.authorize(td[1],self.auth())
+                action=self.body()['action'];header=self.headers.get('Cookie')
+                if action=='status':return self.reply(200,{'remembered':self.trusted.valid(header)})
+                if action=='remember':return self.reply(200,{'remembered':True},cookie=self.trusted.issue(header))
+                if action in ('forget','forget-all'):return self.reply(200,{'remembered':False},cookie=self.trusted.revoke(header,action=='forget-all'))
+                raise ValueError('action')
             pm=re.fullmatch(r'/api/passkey/([0-9a-f-]+)/(register-begin|register-finish|enroll-begin|enroll-finish|login-begin|login-finish|list|revoke)',path)
             if pm and UUID.fullmatch(pm[1]):
                 if not self.passkeys:return self.reply(503,{'error':'passkey not configured'})
@@ -167,7 +223,9 @@ class Handler(BaseHTTPRequestHandler):
                 b=self.body()
                 if kind=='master':return self.reply(200,self.store.change_master(id,self.auth(),b['oldSalt'],b['oldMaster'],b['salt'],b['master']))
                 if not self.gateway:return self.reply(503,{'error':'gateway not configured'})
-                return self.reply(200,self.gateway.change(b['oldUser'],b['oldPassword'],b['newUser'],b['newPassword']))
+                result=self.gateway.change(b['oldUser'],b['oldPassword'],b['newUser'],b['newPassword'])
+                cookie=self.trusted.revoke('',True) if self.trusted else None
+                return self.reply(200,result,cookie=cookie)
             m=re.fullmatch(r'/api/(envelope|vault)/([0-9a-f-]+)',path)
             if not m or not UUID.fullmatch(m[2]):return self.reply(404,{'error':'not found'})
             if method=='GET' and m[1]=='envelope':return self.reply(200,self.store.envelope(m[2]))
@@ -187,7 +245,11 @@ if __name__=='__main__':
     if a.provision:print(s.provision())
     else:
         Handler.store=s
-        if a.gateway_file:Handler.gateway=Gateway(a.gateway_file)
+        if a.gateway_file:
+            Handler.gateway=Gateway(a.gateway_file)
+            if a.origin:
+                Handler.origin=a.origin
+                Handler.trusted=TrustedDevices(Path(a.db).with_name("trusted-devices.sqlite"),Handler.gateway)
         if a.origin:
             sys.modules['server']=sys.modules[__name__]
             from passkeys import Passkeys

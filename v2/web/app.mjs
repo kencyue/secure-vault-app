@@ -1,5 +1,5 @@
 import {initialize,unlock,recover,encryptVault,decryptVault,changeMaster} from './crypto.mjs';
-import {importLegacy,emptyVault,generatePassword,itemTemplates,templateFields,reorderItems} from './model.mjs';
+import {importLegacy,emptyVault,generatePassword,itemTemplates,templateFields,reorderItems,reorderFields} from './model.mjs';
 import {enrollPasskey,unlockPasskey,listPasskeys,revokePasskey} from './passkey.mjs';
 import {readCache,storeCache,dropCache,queueDraft,cachedData,backupObject,restoreBackup} from './cache.mjs';
 import {native,nativeAvailable,nativeProtect,nativeUnlock,nativeForget,nativeRequest,setGateway,clearGateway,nativePickJson} from './native.mjs';
@@ -51,13 +51,13 @@ async function systemUI(action){
 }
 
 function brand(){const n=el('div',undefined,'brand');n.append(el('span','S','mark'),el('span','Secure Vault'));return n}
-function login(mode='unlock'){root.replaceChildren();const panel=el('section',undefined,'login');const head=el('div',undefined,'login-head');head.append(brand(),themeControl());panel.append(head,el('h2',mode==='setup'?'建立私人密碼庫':mode==='recover'?'復原密碼庫':mode==='biometric'?'指紋解鎖':mode==='passkey'?'通行金鑰解鎖':'解鎖密碼庫'),el('small','以主密碼或受信任的裝置解鎖','login-subtitle'));const tabs=el('div',undefined,'tabs');for(const [name,m] of [['解鎖','unlock'],['初始化','setup'],['復原','recover'],[native?'指紋解鎖':'通行金鑰',native?'biometric':'passkey']])tabs.append(button(name,()=>login(m),m===mode?'active-tab':''));panel.append(tabs);const form=el('form');const [idL,id]=input(mode==='setup'?'初始化權杖':'密碼庫 ID',mode==='setup'?'password':'text',mode==='setup'?'':localStorage.getItem('vault-id')||'');const [passL,pass]=input(mode==='recover'?'離線復原金鑰':'主密碼','password');pass.autocomplete=mode==='setup'?'new-password':'current-password';const submit=el('button',mode==='setup'?'建立': '解鎖','primary');submit.type='submit';form.append(idL);if(mode!=='passkey'&&mode!=='biometric')form.append(passL);const [gateL,gate]=input('網站通行密碼（首次或主密碼解鎖）','password');const [userL,user]=input('網站登入帳號','text',localStorage.getItem('gateway-user')||'ken');if(native&&mode!=='biometric')form.append(userL,gateL);form.append(submit);form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;const generation=++epoch;try{if(native&&mode!=='biometric')setGateway(gate.value,user.value.trim());if(mode==='setup'){if(pass.value.length<14)throw Error('主密碼至少 14 字元');const init=await initialize(pass.value,argon);const p=await encryptVault(init.bundle,init.envelope.id,1,emptyVault());await api('/api/setup','POST',{envelope:init.envelope,sync:init.bundle.sync,payload:p},id.value);if(generation!==epoch)return;envelope=init.envelope;bundle=init.bundle;data=emptyVault();revision=1;cache={format:2,envelope,revision,payload:p};storeCache(envelope,revision,p);localStorage.setItem('vault-id',envelope.id);panel.replaceChildren(brand(),el('h2','離線復原金鑰'),el('p','請離線保存此金鑰及密碼庫 ID，離開後不再顯示。'),el('p',envelope.id),el('p',init.recoveryCode),button('已離線保存，進入密碼庫',()=>{render();touch()},'primary'));touch();return}const vid=id.value.trim();let env,stored,c=readCache(vid);offline=false;const nativeBundle=mode==='biometric'?await systemUI(()=>nativeUnlock(vid)):null;if(generation!==epoch)return;if(nativeBundle){setGateway(nativeBundle.gateway,nativeBundle.gatewayUser);delete nativeBundle.gateway;delete nativeBundle.gatewayUser}
+function login(mode=(!native&&localStorage.getItem('vault-trusted')==='yes'&&localStorage.getItem('vault-passkey')==='yes'?'passkey':'unlock')){root.replaceChildren();const panel=el('section',undefined,'login');const head=el('div',undefined,'login-head');head.append(brand(),themeControl());panel.append(head,el('h2',mode==='setup'?'建立私人密碼庫':mode==='recover'?'復原密碼庫':mode==='biometric'?'指紋解鎖':mode==='passkey'?'通行金鑰解鎖':'解鎖密碼庫'),el('small','以主密碼或受信任的裝置解鎖','login-subtitle'));const tabs=el('div',undefined,'tabs');for(const [name,m] of [['解鎖','unlock'],['初始化','setup'],['復原','recover'],[native?'指紋解鎖':'通行金鑰',native?'biometric':'passkey']])tabs.append(button(name,()=>login(m),m===mode?'active-tab':''));panel.append(tabs);const form=el('form');const [idL,id]=input(mode==='setup'?'初始化權杖':'密碼庫 ID',mode==='setup'?'password':'text',mode==='setup'?'':localStorage.getItem('vault-id')||'');const [passL,pass]=input(mode==='recover'?'離線復原金鑰':'主密碼','password');pass.autocomplete=mode==='setup'?'new-password':'current-password';const submit=el('button',mode==='setup'?'建立': '解鎖','primary');submit.type='submit';form.append(idL);if(mode!=='passkey'&&mode!=='biometric')form.append(passL);const [gateL,gate]=input('網站通行密碼（首次或主密碼解鎖）','password');const [userL,user]=input('網站登入帳號','text',localStorage.getItem('gateway-user')||'ken');if(native&&mode!=='biometric')form.append(userL,gateL);const remember=el('input');remember.type='checkbox';const rememberLabel=el('label','記住此瀏覽器 30 天（僅限私人裝置）','check remember-device');rememberLabel.prepend(remember);if(!native&&mode!=='setup')form.append(rememberLabel);form.append(submit);form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;const generation=++epoch;try{if(native&&mode!=='biometric')setGateway(gate.value,user.value.trim());if(mode==='setup'){if(pass.value.length<14)throw Error('主密碼至少 14 字元');const init=await initialize(pass.value,argon);const p=await encryptVault(init.bundle,init.envelope.id,1,emptyVault());await api('/api/setup','POST',{envelope:init.envelope,sync:init.bundle.sync,payload:p},id.value);if(generation!==epoch)return;envelope=init.envelope;bundle=init.bundle;data=emptyVault();revision=1;cache={format:2,envelope,revision,payload:p};storeCache(envelope,revision,p);localStorage.setItem('vault-id',envelope.id);panel.replaceChildren(brand(),el('h2','離線復原金鑰'),el('p','請離線保存此金鑰及密碼庫 ID，離開後不再顯示。'),el('p',envelope.id),el('p',init.recoveryCode),button('已離線保存，進入密碼庫',()=>{render();touch()},'primary'));touch();return}const vid=id.value.trim();let env,stored,c=readCache(vid);offline=false;const nativeBundle=mode==='biometric'?await systemUI(()=>nativeUnlock(vid)):null;if(generation!==epoch)return;if(nativeBundle){setGateway(nativeBundle.gateway,nativeBundle.gatewayUser);delete nativeBundle.gateway;delete nativeBundle.gatewayUser}
 try{env=await api('/api/envelope/'+encodeURIComponent(vid))}catch(e){if(e.status||!c||mode==='passkey')throw e;env=c.envelope;offline=true}
 const b=mode==='biometric'?nativeBundle:mode==='passkey'?await unlockPasskey(api,vid):mode==='recover'?await recover(env,pass.value):await unlock(env,pass.value,argon);
 if(!offline){try{stored=await api('/api/vault/'+env.id,'GET',undefined,b.sync)}catch(e){if(e.status||!c)throw e;offline=true}}
 if(!c?.pending&&stored)c={format:2,envelope:env,revision:stored.revision,payload:stored.payload};
 if(!c)throw Error('沒有可用的離線資料');c={...c,envelope:env};
-const decoded=await cachedData(c,b);if(generation!==epoch)return;envelope=env;bundle=b;data=decoded;revision=c.revision;cache=c;persistCache();localStorage.setItem('vault-id',env.id);if(native&&mode!=='biometric')localStorage.setItem('gateway-user',user.value.trim());pass.value='';render();touch()}catch(e){if(!bundle)clearGateway();notice(e.message==='The operation failed for an operation-specific reason'?'無法解鎖':e.message)}finally{pass.value='';gate.value='';submit.disabled=false}};panel.append(form,el('small','尚未完成正式安全審查，請使用測試資料。','release-note'));root.append(panel)}
+const decoded=await cachedData(c,b);if(generation!==epoch)return;envelope=env;bundle=b;data=decoded;revision=c.revision;cache=c;persistCache();localStorage.setItem('vault-id',env.id);if(native&&mode!=='biometric')localStorage.setItem('gateway-user',user.value.trim());pass.value='';if(!native&&mode==='passkey')localStorage.setItem('vault-passkey','yes');let remembered=false,rememberFailed=false;if(!native&&remember.checked&&!offline){try{await api('/api/trusted-device/'+env.id,'POST',{action:'remember'},b.sync);localStorage.setItem('vault-trusted','yes');remembered=true}catch{rememberFailed=true}}if(generation!==epoch)return;render();touch();if(remembered)notice('已記住此瀏覽器，密碼庫仍需解鎖');if(rememberFailed)notice('已解鎖，但無法記住瀏覽器，請至設定重試')}catch(e){if(!bundle)clearGateway();notice(e.message==='The operation failed for an operation-specific reason'?'無法解鎖':e.message)}finally{pass.value='';gate.value='';submit.disabled=false}};panel.append(form,el('small','尚未完成正式安全審查，請使用測試資料。','release-note'));root.append(panel)}
 function persistCache(){storeCache(cache.envelope,cache.revision,cache.payload,cache.pending)}
 async function syncNow(){
  if(busy||!bundle)throw Error('請稍候');busy=true;const generation=epoch,b=bundle,id=envelope.id,c=cache;
@@ -129,7 +129,7 @@ async function deviceSettings(){
  const generation=epoch,id=envelope.id,token=bundle.sync;const devices=await listPasskeys(api,id,token);if(generation!==epoch)return;
  const d=root.querySelector('.detail');root.querySelector('.layout').classList.add('selected');d.replaceChildren(button('‹ 返回',render),el('h2','通行金鑰管理'),el('p','僅支援 PRF 的通行金鑰可直接解鎖。移除後不會刪除密碼庫。','muted'));
  for(const device of devices){const r=el('div',undefined,'fieldrow');r.append(el('span',device.label+(device.ready?'':'（未完成）'),'fieldvalue'),button('移除',async()=>{if(confirm('停止使用此通行金鑰登入？')){await revokePasskey(api,id,token,device.credential);if(generation===epoch)await deviceSettings()}},'danger'));d.append(r)}
- d.append(button('註冊通行金鑰',async()=>{const label=prompt('裝置名稱','我的裝置');if(!label?.trim())return;await enrollPasskey(api,id,bundle,label.trim().slice(0,80));if(generation===epoch){notice('通行金鑰已註冊');await deviceSettings()}},'primary'));
+ d.append(button('註冊通行金鑰',async()=>{const label=prompt('裝置名稱','我的裝置');if(!label?.trim())return;await enrollPasskey(api,id,bundle,label.trim().slice(0,80));if(generation===epoch){localStorage.setItem('vault-passkey','yes');notice('通行金鑰已註冊');await deviceSettings()}},'primary'));
 }
 async function resolveConflict(){
  if(!cache.pending)return;
@@ -185,21 +185,31 @@ function gatewaySettings(){
   if(epoch!==generation)return;
   localStorage.setItem('gateway-user',v.newUser);
   if(native){try{await nativeForget(id)}catch{}}
+  if(!native)localStorage.removeItem('vault-trusted');
   lock();notice('網站帳密已更新，請使用新帳密登入');
   if(!native)setTimeout(()=>location.reload(),500);
  });
+}
+async function trustedSettings(){
+ const generation=epoch,id=envelope.id,token=bundle.sync;
+ const status=await api('/api/trusted-device/'+id,'POST',{action:'status'},token);
+ if(generation!==epoch)return;
+ const d=root.querySelector('.detail');root.querySelector('.layout').classList.add('selected');
+ d.replaceChildren(button('‹ 返回',settings,'back'),el('h2','信任此瀏覽器'),el('p',status.remembered?'目前瀏覽器已受信任':'目前瀏覽器未受信任','muted'),el('p','記住網站通行驗證 30 天，不儲存主密碼。請搭配通行金鑰快速解鎖；共用電腦不建議啟用。','muted'));
+ const action=async(a)=>{if(a==='forget-all'&&!confirm('撤銷所有瀏覽器的信任狀態？'))return;await api('/api/trusted-device/'+id,'POST',{action:a},token);if(a==='remember')localStorage.setItem('vault-trusted','yes');else localStorage.removeItem('vault-trusted');if(generation===epoch){notice(a==='remember'?'此瀏覽器已受信任':'已撤銷信任');await trustedSettings()}};
+ d.append(button('信任此瀏覽器 30 天',()=>action('remember'),'primary'),button('取消信任此瀏覽器',()=>action('forget')),button('取消信任所有瀏覽器',()=>action('forget-all'),'danger'));
 }
 function settings(){
  const d=root.querySelector('.detail');root.querySelector('.layout').classList.add('selected');d.replaceChildren(button('‹ 返回',()=>{selected=undefined;render()},'back'),el('h2','設定'));
  const group=(title,rows)=>{const box=el('section',undefined,'settingsgroup');box.append(el('h3',title));for(const [name,desc,action] of rows){const row=button('',action,'settingsrow');const words=el('span',undefined,'settingswords');words.append(el('strong',name),el('small',desc));row.append(words,el('span','›','chevron'));box.append(row)}d.append(box)};
  const appearance=el('section',undefined,'settingsgroup appearance-group');appearance.append(el('h3','外觀'));
  const themeRow=el('div',undefined,'appearance-row');const words=el('div',undefined,'settingswords');words.append(el('strong','顯示主題'),el('small','亮色、暗色或跟隨系統'));themeRow.append(words,themeControl());appearance.append(themeRow);d.append(appearance);
- group('登入與安全性',[['變更網站登入帳密','修改網頁與 App 共用的通行帳密',gatewaySettings],['變更主密碼','重新加密主密碼金鑰，不改動資料',masterSettings],[native?'指紋設定':'通行金鑰',native?'使用 Android 生物辨識解鎖':'管理裝置的通行金鑰',native?fingerprintSettings:deviceSettings],['鎖定密碼庫','立即清除解鎖狀態',lock]]);
+ group('登入與安全性',[['變更網站登入帳密','修改網頁與 App 共用的通行帳密',gatewaySettings],['變更主密碼','重新加密主密碼金鑰，不改動資料',masterSettings],[native?'指紋設定':'通行金鑰',native?'使用 Android 生物辨識解鎖':'管理裝置的通行金鑰',native?fingerprintSettings:deviceSettings],...(!native?[['信任此瀏覽器','記住網站通行驗證 30 天',trustedSettings]]:[]),['鎖定密碼庫','立即清除解鎖狀態',lock]]);
  group('資料管理',[['分類管理','新增、重新命名與排序',categories],['加密備份','匯出加密 JSON',downloadBackup],['還原備份／匯入舊版','合併舊版或還原加密備份',restoreFile],...(cache?.pending?[['處理同步草稿','解決同步衝突',resolveConflict]]:[])]);
- const about=el('small','Secure Vault 2.1.3 · 尚未完成正式安全審查','about-version');d.append(about);
+ const about=el('small','Secure Vault 2.1.4 · 尚未完成正式安全審查','about-version');d.append(about);
 }
 let sortables=[],disposingSorts=false;
-function destroySortables(){disposingSorts=true;const current=sortables;sortables=[];for(const sortable of current){try{sortable.destroy()}catch{}}disposingSorts=false}
+function destroySortables(listOnly=false){disposingSorts=true;const current=sortables;sortables=[];for(const sortable of current){if(listOnly&&!sortable.el?.classList.contains('sort-list')){sortables.push(sortable);continue}try{sortable.destroy()}catch{}}disposingSorts=false}
 async function commitOrder(groupId,ids,generation){
  if(generation!==epoch||!bundle)return;
  try{
@@ -221,10 +231,30 @@ function installSortable(container,groupId){
  });
  sortables.push(sortable);
 }
+function fieldHandle(label,onKey){
+ const h=button('⠿',()=>{},'drag-handle field-handle');h.setAttribute('aria-label','拖曳欄位：'+label);h.title='拖曳欄位，或用方向鍵上下移動';
+ h.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();onKey(e.key==='ArrowUp'?-1:1)});return h;
+}
+function moveField(container,node,delta){
+ const nodes=[...container.children],from=nodes.indexOf(node),to=from+delta;if(to<0||to>=nodes.length)return false;
+ if(delta<0)container.insertBefore(node,nodes[to]);else container.insertBefore(nodes[to],node);
+ return true;
+}
+function installFieldSortable(container,onEnd){
+ if(!globalThis.Sortable)return;
+ const generation=epoch;
+ const sortable=new globalThis.Sortable(container,{animation:150,handle:'.field-handle',draggable:'.sort-field',dataIdAttr:'data-id',forceFallback:true,fallbackOnBody:true,fallbackTolerance:4,touchStartThreshold:4,ghostClass:'sort-ghost',chosenClass:'sort-chosen',dragClass:'sort-drag',onMove:()=>!busy&&epoch===generation,onEnd:()=>{if(!disposingSorts&&epoch===generation)onEnd?.()}});
+ sortables.push(sortable);
+}
+async function commitFieldOrder(g,i,container,generation){
+ if(epoch!==generation||!bundle)return;
+ try{if(busy)throw Error('請先完成同步');const ids=[...container.children].map(n=>n.dataset.id);if(i.fields.every((f,k)=>f.id===ids[k]))return;await save(reorderFields(data,g.id,i.id,ids))}
+ catch(e){if(epoch===generation){render();notice(e.message)}}
+}
 function current(){for(const g of data.groups){const i=g.items.find(i=>i.id===selected);if(i)return{g,i}}return{}}
 function render(){if(!bundle)return;destroySortables();root.replaceChildren();const layout=el('div',undefined,'layout'+(selected?' selected':''));const side=el('aside',undefined,'sidebar');side.append(brand());const nav=(title,id)=>button(title,()=>{filter=id;selected=undefined;query='';render()},'nav '+(filter===id?'active':''));side.append(el('p','密碼庫','sidehead'),nav('所有項目','all'),nav('我的收藏','fav'),el('p','分類','sidehead'));for(const g of data.groups)side.append(nav(g.name,g.id));side.append(button('＋ 新增分類',()=>{const name=prompt('分類名稱');if(name?.trim()){let n=structuredClone(data);n.groups.push({id:crypto.randomUUID(),name:name.trim(),items:[]});return save(n)}}),el('div',undefined,'spacer'));const tools=el('div',undefined,'toolbar');tools.append(button('同步',syncNow,'quiet'),button('鎖定',lock,'quiet'),button('設定',settings,'settingsbtn'));const state=el('small',cache?.pending?'有未同步的加密草稿':offline?'離線模式':'已同步','syncstate'+(cache?.pending||offline?' pending':''));side.append(state,tools);const listing=el('section',undefined,'listing');const top=el('div',undefined,'top');const headings=el('div',undefined,'listheading');headings.append(el('h2','密碼項目'),el('small',data.groups.reduce((n,g)=>n+g.items.filter(i=>filter==='all'||(filter==='fav'&&i.favorite)||filter===g.id).length,0)+' 個項目'));top.append(headings,button('＋ 新增',()=>edit(), 'primary'));listing.append(top);const mobile=el('select',undefined,'mobile');for(const [id,name] of [['all','所有項目'],['fav','收藏'],...data.groups.map(g=>[g.id,g.name])]){const o=el('option',name);o.value=id;mobile.append(o)}mobile.value=filter;mobile.onchange=()=>{filter=mobile.value;selected=undefined;render()};listing.append(mobile);let search=el('input',undefined,'search');search.placeholder='搜尋標題或欄位名稱';search.value=query;const list=el('div',undefined,'items');const sortHint=el('small','拖曳右側把手可調整分類內的順序','sort-hint');
  function fill(){
-  destroySortables();list.replaceChildren();let count=0,canSort=false;
+  destroySortables(true);list.replaceChildren();let count=0,canSort=false;
   const sortableView=!query&&filter!=='fav'&&!!globalThis.Sortable;
   for(const g of data.groups){
    if(filter!=='all'&&filter!=='fav'&&filter!==g.id)continue;
@@ -255,10 +285,11 @@ function render(){if(!bundle)return;destroySortables();root.replaceChildren();co
   sortHint.hidden=!canSort;if(!count)list.append(el('p','沒有符合項目','muted'));
  }
  search.oninput=()=>{query=search.value;fill()};
- listing.append(search,sortHint,list);fill();const detail=el('section',undefined,'detail');const {g,i}=current();if(!i){const empty=el('div',undefined,'empty');empty.append(el('h2','選擇一個項目'),el('p','從左側清單選取一筆資料。'));detail.append(empty)}else{detail.append(button('‹ 返回',()=>{selected=undefined;revealed.clear();render()},'mobile'));const h=el('div',undefined,'detailhead');const t=el('div');t.append(el('h2',i.title),el('small',g.name));h.append(el('span',i.title[0]||'•','avatar'),t,button(i.favorite?'★':'☆',()=>{let n=structuredClone(data);n.groups.find(x=>x.id===g.id).items.find(x=>x.id===i.id).favorite=!i.favorite;return save(n)}));const actions=el('div',undefined,'detailactions');actions.append(button('編輯項目',()=>edit(g,i),'primary'));detail.append(h,actions);for(const f of i.fields){const field=el('div',undefined,'field'),row=el('div',undefined,'fieldrow');field.append(el('label',f.label));row.append(el('span',f.hidden&&!revealed.has(f.id)?'••••••••••':f.value,'fieldvalue'));if(f.hidden)row.append(button(revealed.has(f.id)?'隱藏':'顯示',()=>{revealed.has(f.id)?revealed.delete(f.id):revealed.add(f.id);render()}));row.append(button('複製',async()=>{await navigator.clipboard.writeText(f.value);notice('已複製')}));field.append(row);detail.append(field)}detail.append(button('刪除',()=>{if(!confirm('刪除此項目？'))return;const n=structuredClone(data);n.groups.find(x=>x.id===g.id).items=n.groups.find(x=>x.id===g.id).items.filter(x=>x.id!==i.id);selected=undefined;return save(n)},'danger'))}layout.append(side,listing,detail);root.append(layout)}
+ listing.append(search,sortHint,list);fill();const detail=el('section',undefined,'detail');const {g,i}=current();if(!i){const empty=el('div',undefined,'empty');empty.append(el('h2','選擇一個項目'),el('p','從左側清單選取一筆資料。'));detail.append(empty)}else{detail.append(button('‹ 返回',()=>{selected=undefined;revealed.clear();render()},'mobile'));const h=el('div',undefined,'detailhead');const t=el('div');t.append(el('h2',i.title),el('small',g.name));h.append(el('span',i.title[0]||'•','avatar'),t,button(i.favorite?'★':'☆',()=>{let n=structuredClone(data);n.groups.find(x=>x.id===g.id).items.find(x=>x.id===i.id).favorite=!i.favorite;return save(n)}));const actions=el('div',undefined,'detailactions');actions.append(button('編輯項目',()=>edit(g,i),'primary'));detail.append(h,actions);const fieldList=el('div',undefined,'field-sort-list');const generation=epoch;if(i.fields.length>1)detail.append(el('small','拖曳把手調整欄位順序，將自動同步','sort-hint'));for(const f of i.fields){const field=el('div',undefined,'field sort-field'),row=el('div',undefined,'fieldrow');field.dataset.id=f.id;const heading=el('div',undefined,'field-heading');heading.append(el('label',f.label));if(i.fields.length>1)heading.append(fieldHandle(f.label,delta=>{if(!busy&&moveField(fieldList,field,delta))void commitFieldOrder(g,i,fieldList,generation)}));field.append(heading);row.append(el('span',f.hidden&&!revealed.has(f.id)?'••••••••••':f.value,'fieldvalue'));if(f.hidden)row.append(button(revealed.has(f.id)?'隱藏':'顯示',()=>{revealed.has(f.id)?revealed.delete(f.id):revealed.add(f.id);render()}));row.append(button('複製',async()=>{await navigator.clipboard.writeText(f.value);notice('已複製')}));field.append(row);fieldList.append(field)}detail.append(fieldList);if(i.fields.length>1)installFieldSortable(fieldList,()=>void commitFieldOrder(g,i,fieldList,generation));detail.append(button('刪除',()=>{if(!confirm('刪除此項目？'))return;const n=structuredClone(data);n.groups.find(x=>x.id===g.id).items=n.groups.find(x=>x.id===g.id).items.filter(x=>x.id!==i.id);selected=undefined;return save(n)},'danger'))}layout.append(side,listing,detail);root.append(layout)}
 function edit(group,item){
  if(!data.groups.length){notice('請先新增分類');return}
  const d=root.querySelector('.detail');root.querySelector('.layout').classList.add('selected');
+ for(const sorter of [...sortables])if(d.contains(sorter.el)){try{sorter.destroy()}catch{}sortables=sortables.filter(x=>x!==sorter)}
  const header=el('div',undefined,'editorhead');header.append(button('‹ 取消',render,'back'),el('h2',item?'編輯項目':'新增項目'));d.replaceChildren(header);
  const form=el('form',undefined,'editform compact-editor');
  const summary=el('section',undefined,'edit-summary'),[l,title]=input('標題','text',item?.title||'');
@@ -267,9 +298,9 @@ function edit(group,item){
  select.value=group?.id||(data.groups.some(g=>g.id===filter)?filter:data.groups[0].id);category.append(select);summary.append(l,category);
  const fields=el('section',undefined,'edit-fields'),edits=[];
  let template='custom';
- const info=el('div',undefined,'edit-section-title');info.append(el('h3','資料欄位'),el('small','可自由新增、命名、隱藏或刪除'));
+ const info=el('div',undefined,'edit-section-title');info.append(el('h3','資料欄位'),el('small','可拖曳排序、新增、隱藏或刪除'));
  function add(f={label:'',value:'',hidden:false}){
-  const wrap=el('div',undefined,'editor compact-field'),[ll,lab]=input('欄位名稱','text',f.label);
+  const wrap=el('div',undefined,'editor compact-field sort-field'),[ll,lab]=input('欄位名稱','text',f.label);
   lab.placeholder='例如：驗證碼';lab.required=true;
   const multiline=!!f.multiline||/\r|\n/.test(f.value)||/筆記|備註|note/i.test(f.label);
   const vl=el('label','內容'),val=el(multiline?'textarea':'input');val.autocomplete='off';val.placeholder='輸入內容';
@@ -288,10 +319,10 @@ function edit(group,item){
   const gen=button('產生',()=>{const len=prompt('密碼長度（12–128）','24');if(len===null)return;value=generatePassword(Number(len));c.checked=true;visible=false;display()},'quiet generate-btn');
   const controls=el('div',undefined,'inline-controls');controls.append(reveal,gen);
   row.append(vl,controls);
-  const r={wrap,lab,val,c,id:f.id||crypto.randomUUID(),read,originalLabel:f.label||''};edits.push(r);
+  const r={wrap,lab,val,c,id:f.id||crypto.randomUUID(),read,originalLabel:f.label||''};edits.push(r);wrap.dataset.id=r.id;
   const remove=button('移除',()=>{edits.splice(edits.indexOf(r),1);wrap.remove()},'danger remove-field');
   remove.setAttribute('aria-label','移除欄位');
-  const bottom=el('div',undefined,'compact-field-footer');bottom.append(check,remove);
+  const bottom=el('div',undefined,'compact-field-footer');bottom.append(check,remove,fieldHandle(f.label||'自訂欄位',delta=>moveField(fields,wrap,delta)));
   c.onchange=()=>{value=read();visible=!c.checked;display()};
   wrap.append(ll,row,bottom);fields.append(wrap);display();
  }
@@ -317,14 +348,14 @@ function edit(group,item){
    submit.disabled=true;
    const n=structuredClone(data),dest=n.groups.find(x=>x.id===select.value);
    if(!dest)throw Error('所選分類不存在，請重新選擇');
-   const id=item?.id||crypto.randomUUID(),record={id,title:title.value.trim(),favorite:item?.favorite||false,fields:edits.map(f=>({id:f.id,label:f.lab.value.trim(),value:f.read(),hidden:f.c.checked}))};
+   const id=item?.id||crypto.randomUUID(),record={id,title:title.value.trim(),favorite:item?.favorite||false,fields:[...fields.children].map(node=>edits.find(f=>f.wrap===node)).map(f=>({id:f.id,label:f.lab.value.trim(),value:f.read(),hidden:f.c.checked}))};
    if(item&&group.id===dest.id){const index=dest.items.findIndex(x=>x.id===item.id);if(index<0)throw Error('資料已變更，請重新開啟');dest.items[index]=record}
    else{if(item){const old=n.groups.find(x=>x.id===group.id);old.items=old.items.filter(x=>x.id!==item.id)}dest.items.push(record)}
    selected=id;if(filter!=='all'&&filter!==dest.id&&(filter!=='fav'||!record.favorite))filter=dest.id;query='';
    await save(n)
   }catch(e){notice(e.message)}finally{submit.disabled=false}
  };
- d.append(form);
+ d.append(form);installFieldSortable(fields);
 }
 
 login();

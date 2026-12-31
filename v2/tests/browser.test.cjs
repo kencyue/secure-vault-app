@@ -5,7 +5,8 @@ const {spawn,spawnSync}=require('node:child_process');const {chromium}=require('
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sv-browser-')),db=path.join(dir,'test.sqlite'),port=18877,base='http://localhost:'+port;
 const python=process.env.PYTHON||'python3';
 const p=spawnSync(python,['server.py','--db',db,'--provision'],{encoding:'utf8'});assert.equal(p.status,0);const token=p.stdout.trim();
-const server=spawn(python,['server.py','--db',db,'--port',String(port),'--origin',base],{stdio:'ignore'});
+const gateway=path.join(dir,'htpasswd');fs.writeFileSync(gateway,'fake:synthetic-test-only\n');
+const server=spawn(python,['server.py','--db',db,'--port',String(port),'--origin',base,'--gateway-file',gateway],{stdio:'ignore'});
 let browser;
 try{
  for(let i=0;i<50;i++){try{if((await fetch(base+'/health')).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
@@ -55,11 +56,23 @@ try{
  await page.mouse.move(handle.x+handle.width/2,target.y+target.height-2,{steps:12});await page.waitForTimeout(200);await page.mouse.up();
  await page.waitForFunction(()=>document.querySelector('.sort-list .itemtxt strong')?.textContent==='Second synthetic entry');
  await page.getByText('已同步',{exact:true}).first().waitFor();
- await page.getByPlaceholder('搜尋標題或欄位名稱').fill('Second');assert.equal(await page.locator('.drag-handle').count(),0);
+ await page.getByPlaceholder('搜尋標題或欄位名稱').fill('Second');assert.equal(await page.locator('.sort-list .drag-handle').count(),0);
  await page.getByPlaceholder('搜尋標題或欄位名稱').fill('');
  assert.deepEqual(await order(page),['Second synthetic entry','Fake login']);
  // Select original account to keep subsequent mobile workflow unchanged.
  await page.locator('.item').filter({hasText:'Fake login'}).click();
+ // Reorder fields directly and again in the editor; the stored order must follow the UI.
+ const labels=()=>page.locator('.field-sort-list .field-heading label').allTextContents();
+ assert.deepEqual(await labels(),['帳號','密碼']);
+ const fh=await page.locator('.field-sort-list .field-handle').first().boundingBox(),ft=await page.locator('.field-sort-list .sort-field').last().boundingBox();
+ await page.mouse.move(fh.x+fh.width/2,fh.y+fh.height/2);await page.mouse.down();await page.mouse.move(fh.x+fh.width/2,ft.y+ft.height-2,{steps:12});await page.waitForTimeout(200);await page.mouse.up();
+ await page.waitForFunction(()=>document.querySelector('.field-sort-list .field-heading label')?.textContent==='密碼');
+ await page.getByText('已同步',{exact:true}).first().waitFor();
+ assert.deepEqual(await labels(),['密碼','帳號']);
+ await page.getByRole('button',{name:'編輯項目'}).click();
+ await page.locator('.edit-fields .field-handle').first().press('ArrowDown');
+ await page.getByRole('button',{name:'儲存並同步'}).click();await page.getByText('已同步',{exact:true}).first().waitFor();
+ assert.deepEqual(await labels(),['帳號','密碼']);
  // Small-screen layout.
  await page.setViewportSize({width:390,height:844});assert(await page.getByRole('button',{name:'‹ 返回',exact:true}).isVisible());
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -129,6 +142,15 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  await mp.waitForFunction(()=>document.querySelector('.sort-list .itemtxt strong')?.textContent==='Fake login offline edit');
  await mp.getByText('已同步',{exact:true}).first().waitFor();
  assert.deepEqual(await order(mp),['Fake login offline edit','Second synthetic entry']);
+ await mp.locator('.item').filter({hasText:'Fake login offline edit'}).click();
+ const mh=await mp.locator('.field-sort-list .field-handle').first().boundingBox(),mt=await mp.locator('.field-sort-list .sort-field').last().boundingBox();
+ const mx=mh.x+mh.width/2,my=mh.y+mh.height/2,mend=mt.y+mt.height-2;
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:mx,y:my}]});
+ for(let n=1;n<=12;n++){await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:mx,y:my+(mend-my)*n/12}]});await mp.waitForTimeout(20)}
+ await mp.waitForTimeout(180);await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await mp.waitForFunction(()=>document.querySelector('.field-sort-list .field-heading label')?.textContent==='密碼');
+ await mp.getByRole('button',{name:'‹ 返回',exact:true}).click();await mp.getByText('已同步',{exact:true}).first().waitFor();
+
  await mp.getByRole('button',{name:'設定',exact:true}).click();
  await mp.getByLabel('外觀主題',{exact:true}).selectOption('dark');assert.equal(await mp.locator('html').getAttribute('data-theme'),'dark');
  if(process.env.THEME_SCREENSHOTS)await mp.screenshot({path:process.env.THEME_SCREENSHOTS+'/dark-mobile-settings.png'});
@@ -154,6 +176,22 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');await page.getByRole('button',{name:'解鎖',exact:true}).last().click();
  await page.locator('.item').filter({hasText:'Legacy test entry'}).waitFor();
  console.log('PASS: settings master password change and new login preserve synced data');
+ await page.getByRole('button',{name:'鎖定',exact:true}).click();
+ await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');
+ await page.getByLabel('記住此瀏覽器 30 天（僅限私人裝置）').check();
+ await page.getByRole('button',{name:'解鎖',exact:true}).last().click();
+ await page.locator('.item').first().waitFor();
+ const cookie=(await context.cookies()).find(c=>c.name==='__Host-vault_device');assert(cookie?.httpOnly&&cookie.secure&&cookie.sameSite==='Strict');
+ await page.reload();
+ if(process.env.TEST_PRF==='1'){await page.getByRole('heading',{name:'通行金鑰解鎖'}).waitFor();await page.locator('form').getByRole('button',{name:'解鎖',exact:true}).click()}
+ else{await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');await page.locator('form').getByRole('button',{name:'解鎖',exact:true}).click()}
+ await page.locator('.item').first().waitFor();
+ await page.getByRole('button',{name:'設定',exact:true}).click();await page.getByRole('button',{name:/信任此瀏覽器/}).click();
+ await page.getByText('目前瀏覽器已受信任',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'取消信任此瀏覽器',exact:true}).click();await page.getByText('目前瀏覽器未受信任',{exact:true}).waitFor();
+ assert(!(await context.cookies()).some(c=>c.name==='__Host-vault_device'));
+ console.log('PASS: opt-in HttpOnly cookie, reopening still requires vault unlock, revoke');
+
  assert.deepEqual(errors,[]);
  const raw=await page.evaluate(()=>JSON.stringify(localStorage));assert(!raw.includes('FAKE_BROWSER_SECRET'));
  console.log('PASS: actual SortableJS mouse and touch reorder, synchronized across clients, filtered list protected');
