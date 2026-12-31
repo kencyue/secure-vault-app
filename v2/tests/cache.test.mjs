@@ -17,3 +17,8 @@ test('encrypted offline drafts and backups never store plaintext or bundle, wron
  const backup=backupObject(c);assert.deepEqual(await restoreBackup(backup,bundle,envelope.id),changed);
  await assert.rejects(restoreBackup(backup,bundle,'wrong-id'));
 });
+test('password generator uses requested groups and validates limits',async()=>{
+ const {generatePassword}=await import('../web/model.mjs');
+ for(let i=0;i<20;i++){const p=generatePassword(24);assert.equal(p.length,24);assert(/[A-Z]/.test(p)&&/[a-z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p))}
+ assert.throws(()=>generatePassword(5));assert.throws(()=>generatePassword(20,[]));
+});

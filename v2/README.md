@@ -23,7 +23,7 @@ python3 server.py --db /path/to/disposable-test.sqlite --port 8765
 ## 尚待完成／正式上線阻擋事項
 - WebAuthn/PRF 需真實 HTTPS origin 及實際通行金鑰驗證（程式已新增）。
 - Native Android Keystore 插件的實機測試、原簽章驗證、保留原檔，APK 建置及覆蓋更新測試。
-- 離線快取及加密備份整合測試，跨 vault 備份復原、分類編輯排序、密碼產生器。
+- 跨 vault 備份復原、加密快取與備份實機驗證。分類編輯排序及密碼產生器已新增。
 - API 正式限流及服務層防護、完整輸入/異常測試、持久化備份與安全審查；目前 envelope 使用高熵 UUID 定位，但無額外伺服器身份驗證，正式版必須強化。
 - Tailscale HTTPS（確認目標主機沒有 Tailscale；需另行完成 tailnet 入網及核對可用 ACL）；未授權公網暴露。
 - 瀏覽器環境與手機完整端到端測試。
@@ -45,3 +45,8 @@ python3 server.py --db /path/to/disposable-test.sqlite --port 8765
   ```
   正式環境須明確配置真實私人 HTTPS origin，不能把 localhost 測試 credential 作為正式登入。
 - Android 獨立測試建置：在 Git repo 根目錄先產生 `v2/web/argon2.umd.min.js`，再執行 `python3 v2/native/prepare_test.py . /path/to/new-disposable-project`。在新目錄 npm ci、npx cap sync android，再建置 debug APK。此 APK 未設定私人 HTTPS 時不能連線真實伺服器。正式簽章、原始套件資料相容與實際生物辨識尚待確認。
+
+### Browser regression
+`tests/browser.test.cjs` uses Playwright/Chromium with synthetic records. Set `CHROME_BIN` if Chromium is not installed in Playwright's default location; set `TEST_PRF=1` to exercise an emulated CTAP2 PRF authenticator. Desktop 1280px and mobile 390px layouts, offline unlock/resync, masked secret and verified PRF unlock passed. A virtual authenticator cannot replace a real phone fingerprint or Windows Hello test.
+
+On POCO, use `bash v2/native/build_test.sh /path/to/new-test-build` with the real Android SDK location exported (optional second argument is the future fixed HTTPS origin). This build removes unused legacy biometric/filesystem/share packages from the **disposable build only**. Production npm dependency audit passed after removal; legacy development tooling still reports advisories and needs a version upgrade before release.
