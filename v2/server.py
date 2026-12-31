@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)))
         self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");self.end_headers();self.wfile.write(raw)
     def auth(self):
-        s=self.headers.get('Authorization','');return s[7:] if s.startswith('Bearer ') else ''
+        s=self.headers.get('X-Vault-Authorization') or self.headers.get('Authorization','');return s[7:] if s.startswith('Bearer ') else ''
     def body(self):
         if self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError('content type')
         n=int(self.headers.get('Content-Length',0));

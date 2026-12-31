@@ -25,7 +25,7 @@ python3 server.py --db /path/to/disposable-test.sqlite --port 8765
 - Native Android Keystore 插件的實機測試、原簽章驗證、保留原檔，APK 建置及覆蓋更新測試。
 - 跨 vault 備份復原、加密快取與備份實機驗證。分類編輯排序及密碼產生器已新增。
 - API 正式限流及服務層防護、完整輸入/異常測試、持久化備份與安全審查；目前 envelope 使用高熵 UUID 定位，但無額外伺服器身份驗證，正式版必須強化。
-- Tailscale HTTPS（確認目標主機沒有 Tailscale；需另行完成 tailnet 入網及核對可用 ACL）；未授權公網暴露。
+- 獨立 HTTPS 測試入口已改為 Nginx 驗證保護；正式資料上線仍須審查。
 - 瀏覽器環境與手機完整端到端測試。
 
 威脅界線：伺服器提供網頁程式，若主機或部署鏈遭入侵，攻擊者可能竄改 JavaScript；不能宣稱已完成獨立安全稽核或零知識保證。
@@ -52,3 +52,7 @@ python3 server.py --db /path/to/disposable-test.sqlite --port 8765
 On POCO, use `bash v2/native/build_test.sh /path/to/new-test-build` with the real Android SDK location exported (optional second argument is the future fixed HTTPS origin). This build removes unused legacy biometric/filesystem/share packages from the **disposable build only**. Production npm dependency audit passed after removal; legacy development tooling still reports advisories and needs a version upgrade before release.
 
 Staging APK on POCO successfully compiled with Android SDK 34, Gradle 8.7 and AGP 8.6.1. API 35 is incompatible with this device's AAPT2; API 33 is too old for Capacitor dependencies. The test package uses a debug signature distinct from the original app.
+
+## 公網 HTTPS 測試入口（不需要 VPN）
+測試站固定 origin 為 `https://vault.kencyue.duckdns.org`，使用獨立 TLS 憑證及 Nginx 全站 Basic authentication、IP 限流、loopback-only Python backend。HTTPS gateway 密碼與 vault 主密碼完全分離；gateway 密碼不得放進 Git 或 APK。原生測試 APK 建置時指定 origin 及 gateway 使用者名稱，例如 `bash v2/native/build_test.sh /path/to/new-test-build https://vault.kencyue.duckdns.org ken`。主密碼解鎖時輸入 gateway 密碼；啟用原生生物辨識後以 Keystore 加密保存。瀏覽器使用 HTTP 登入提示，API vault token 以 X-Vault-Authorization 傳遞以避免衝突。反向代理剝除 Authorization，不得將 gateway 憑證轉送至應用程式。
+新 origin 需要重新註冊通行金鑰；舊 origin 的憑證不可跨站解鎖。測試站只允許虛構測試資料；仍須完成正式簽章、實機生物辨識、部署安全審查及備份演練才可遷移真實帳密。
