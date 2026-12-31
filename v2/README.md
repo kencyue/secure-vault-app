@@ -50,3 +50,5 @@ python3 server.py --db /path/to/disposable-test.sqlite --port 8765
 `tests/browser.test.cjs` uses Playwright/Chromium with synthetic records. Set `CHROME_BIN` if Chromium is not installed in Playwright's default location; set `TEST_PRF=1` to exercise an emulated CTAP2 PRF authenticator. Desktop 1280px and mobile 390px layouts, offline unlock/resync, masked secret and verified PRF unlock passed. A virtual authenticator cannot replace a real phone fingerprint or Windows Hello test.
 
 On POCO, use `bash v2/native/build_test.sh /path/to/new-test-build` with the real Android SDK location exported (optional second argument is the future fixed HTTPS origin). This build removes unused legacy biometric/filesystem/share packages from the **disposable build only**. Production npm dependency audit passed after removal; legacy development tooling still reports advisories and needs a version upgrade before release.
+
+Staging APK on POCO successfully compiled with Android SDK 34, Gradle 8.7 and AGP 8.6.1. API 35 is incompatible with this device's AAPT2; API 33 is too old for Capacitor dependencies. The test package uses a debug signature distinct from the original app.

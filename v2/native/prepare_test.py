@@ -33,8 +33,8 @@ public class MainActivity extends BridgeActivity {
 }
 ''')
 strings=app/'src/main/res/values/strings.xml';strings.write_text(strings.read_text().replace('密碼快捷面板','Secure Vault 測試版'))
-# POCO SDK provides API 35; Gradle 8.7 + JDK 21-compatible AGP.
-v=dest/'android/variables.gradle';v.write_text(v.read_text().replace('compileSdkVersion = 34','compileSdkVersion = 35').replace('targetSdkVersion = 34','targetSdkVersion = 35').replace('minSdkVersion = 22','minSdkVersion = 24'))
+# POCO AAPT2 supports API 34. Keep original compile/target API, bump AGP for JDK 21.
+v=dest/'android/variables.gradle';v.write_text(v.read_text().replace('minSdkVersion = 22','minSdkVersion = 24'))
 g=dest/'android/build.gradle';g.write_text(g.read_text().replace('com.android.tools.build:gradle:8.2.1','com.android.tools.build:gradle:8.6.1'))
 w=dest/'android/gradle/wrapper/gradle-wrapper.properties';w.write_text(w.read_text().replace('gradle-8.2.1-all.zip','gradle-8.7-bin.zip'))
 print(dest)
