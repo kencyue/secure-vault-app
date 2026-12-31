@@ -157,3 +157,5 @@ button.primary{color:var(--primary-ink);box-shadow:0 3px 8px #225aa425}
 .field-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .field-heading .field-handle{min-height:32px;min-width:34px;padding:2px 5px}
 .compact-field-footer .field-handle{margin-left:auto;min-height:36px}
+
+.remember-status{display:block;font-size:12px;margin:-8px 0 4px;line-height:1.5}

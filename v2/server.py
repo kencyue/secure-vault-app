@@ -123,12 +123,13 @@ class TrustedDevices:
             c=SimpleCookie();c.load(header or '');v=c.get(self.NAME)
             return v.value if v and re.fullmatch(r'[A-Za-z0-9_-]{43}',v.value) else ''
         except (CookieError,ValueError):return ''
-    def valid(self,header):
+    def expiry(self,header):
         token=self.parse(header)
-        if not token:return False
+        if not token:return None
         with self.db() as d:
             row=d.execute('SELECT expires,gateway FROM device WHERE token=?',(digest(token),)).fetchone()
-        return bool(row and row[0]>time.time() and hmac.compare_digest(row[1],self.fingerprint()))
+        return row[0] if row and row[0]>time.time() and hmac.compare_digest(row[1],self.fingerprint()) else None
+    def valid(self,header):return self.expiry(header) is not None
     def issue(self,header):
         token=secrets.token_urlsafe(32);now=int(time.time());fp=self.fingerprint()
         with self.db() as d:
@@ -189,6 +190,12 @@ class Handler(BaseHTTPRequestHandler):
                 mime={'html':'text/html; charset=utf-8','css':'text/css','mjs':'text/javascript','js':'text/javascript','json':'application/manifest+json'}[name.split('.')[-1]]
                 return self.reply(200,f.read_bytes(),mime)
             if path.startswith('/api/') and not self.rate():return self.reply(429,{'error':'rate limit'})
+            # This endpoint only reports the current browser's cookie status, not vault data.
+            if path=='/api/trusted-device/status':
+                if method!='GET':return self.reply(405,{'error':'method'})
+                if self.headers.get('Sec-Fetch-Site')=='cross-site':raise Denied()
+                expiry=self.trusted.expiry(self.headers.get('Cookie')) if self.trusted else None
+                return self.reply(200,{'remembered':expiry is not None,'expiresAt':expiry})
             td=re.fullmatch(r'/api/trusted-device/([0-9a-f-]+)',path)
             if td and UUID.fullmatch(td[1]):
                 if not self.trusted:return self.reply(503,{'error':'not configured'})

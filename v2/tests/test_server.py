@@ -69,10 +69,15 @@ class StoreTest(unittest.TestCase):
     self.assertEqual(req(route,'remember',token='fake').code,403)
     self.assertEqual(req(route,'remember',origin='https://other.invalid').code,403)
     self.assertEqual(req('/internal/trusted-device').code,403)
+    status='/api/trusted-device/status'
+    self.assertEqual(json.load(req(status,token='')) , {'remembered':False,'expiresAt':None})
     r=req(route,'remember');self.assertEqual(r.code,200);cookie=r.headers['Set-Cookie'].split(';')[0]
     self.assertEqual(req('/internal/trusted-device',cookie=cookie).code,200)
+    state=json.load(req(status,token='',cookie=cookie));self.assertTrue(state['remembered']);self.assertIsInstance(state['expiresAt'],int)
+    self.assertFalse(json.load(req(status,token='',cookie=cookie+'invalid'))['remembered'])
     self.assertEqual(req('/api/vault/'+i,token='fake',cookie=cookie).code,403)
     self.assertEqual(req(route,'forget-all',cookie=cookie).code,200)
     self.assertEqual(req('/internal/trusted-device',cookie=cookie).code,403)
+    self.assertEqual(json.load(req(status,token='',cookie=cookie)),{'remembered':False,'expiresAt':None})
    finally:srv.shutdown();srv.server_close();th.join()
 if __name__=='__main__':unittest.main()

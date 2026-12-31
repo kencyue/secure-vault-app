@@ -183,9 +183,24 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  await page.locator('.item').first().waitFor();
  const cookie=(await context.cookies()).find(c=>c.name==='__Host-vault_device');assert(cookie?.httpOnly&&cookie.secure&&cookie.sameSite==='Strict');
  await page.reload();
+ await page.getByText(/已信任此瀏覽器 · 剩餘/).waitFor();
+ assert(await page.getByLabel('記住此瀏覽器 30 天（僅限私人裝置）').isChecked());
  if(process.env.TEST_PRF==='1'){await page.getByRole('heading',{name:'通行金鑰解鎖'}).waitFor();await page.locator('form').getByRole('button',{name:'解鎖',exact:true}).click()}
  else{await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');await page.locator('form').getByRole('button',{name:'解鎖',exact:true}).click()}
  await page.locator('.item').first().waitFor();
+ const persistent=(await context.cookies()).find(c=>c.name==='__Host-vault_device');
+ assert.equal(persistent.value,cookie.value);assert.equal(persistent.expires,cookie.expires);
+ await page.getByRole('button',{name:'鎖定',exact:true}).click();
+ await page.getByText(/已信任此瀏覽器 · 剩餘/).waitFor();assert(await page.getByLabel('記住此瀏覽器 30 天（僅限私人裝置）').isChecked());
+ await page.getByRole('button',{name:'解鎖',exact:true}).first().click();
+ await page.getByText(/已信任此瀏覽器 · 剩餘/).waitFor();assert(await page.getByLabel('記住此瀏覽器 30 天（僅限私人裝置）').isChecked());
+ await page.getByLabel('記住此瀏覽器 30 天（僅限私人裝置）').uncheck();
+ await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');await page.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
+ await page.locator('.item').first().waitFor();assert(!(await context.cookies()).some(c=>c.name==='__Host-vault_device'));
+ await page.getByRole('button',{name:'鎖定',exact:true}).click();await page.getByText('尚未信任此瀏覽器',{exact:true}).waitFor();
+ assert(!(await page.getByLabel('記住此瀏覽器 30 天（僅限私人裝置）').isChecked()));
+ await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');await page.getByLabel('記住此瀏覽器 30 天（僅限私人裝置）').check();
+ await page.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();await page.locator('.item').first().waitFor();
  await page.getByRole('button',{name:'設定',exact:true}).click();await page.getByRole('button',{name:/信任此瀏覽器/}).click();
  await page.getByText('目前瀏覽器已受信任',{exact:true}).waitFor();
  await page.getByRole('button',{name:'取消信任此瀏覽器',exact:true}).click();await page.getByText('目前瀏覽器未受信任',{exact:true}).waitFor();
