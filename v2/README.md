@@ -61,3 +61,9 @@ Staging APK on POCO successfully compiled with Android SDK 34, Gradle 8.7 and AG
 - Android native backup selection uses ACTION_OPEN_DOCUMENT; read limit 4 MiB, no persistent URI grants. Both v1 JSON and v2 encrypted backup supported from the same menu; v1 always merges with confirmation. No automatic import.
 - System picker and strong-biometric prompts may temporarily obscure the app; vault UI is hidden while a bounded system operation is pending. Ordinary background transitions still lock. Stale results after locking or timeout are discarded.
 - Keystore GCM AAD is supplied after successful CryptoObject authentication, retaining the same AAD and key format. Actual enrolled fingerprint confirmation requires a real device/user.
+
+### 2.1 登入與安全性
+- Desktop workspace uses a dark navigation rail, searchable list and detail panel. Mobile has a compact header, list, and dedicated settings/detail views.
+- Settings allows changing the single HTTP Basic username/password (current gateway credentials plus vault authorization) and the master password (current password verified on client, new Argon2id salt and AES-GCM key wrapping). No automatic rotation, no additional accounts.
+- Master password changes preserve the existing data key, sync token and recovery key. Old offline copies cannot be remotely revoked. Successful online sync refreshes the envelope. Gateway changes invalidate old gateway credentials and require new login; Android may need fingerprint re-enrollment.
+- Deployment: opt in to `--gateway-file /var/lib/secure-vault-gateway/htpasswd` with a directory owned by the service user and group readable by Nginx (setgid group www-data; directory 2750, file 0640). Nginx uses the same htpasswd path; old file kept as a root-only rollback backup. No gateway passwords in Git.

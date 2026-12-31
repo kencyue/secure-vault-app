@@ -31,3 +31,13 @@ export async function unlock(envelope,password,argon2id){return open(await maste
 export async function recover(envelope,code){const k=unb64(code);try{if(k.length!==32)throw Error('Invalid recovery key');return await open(await importKey(k),envelope.recovery,`vault:${envelope.id}:recovery`)}finally{k.fill(0)}}
 export async function encryptVault(bundle,id,version,data){return seal(await importKey(unb64(bundle.dek)),data,`vault:${id}:revision:${version}`)}
 export async function decryptVault(bundle,id,version,box){return open(await importKey(unb64(bundle.dek)),box,`vault:${id}:revision:${version}`)}
+
+// Rewrap existing bundle; no plaintext or new master password leaves the client.
+export async function changeMaster(envelope,bundle,current,password,argon2id){
+ if(typeof password!=='string'||password.length<14)throw Error('新主密碼至少 14 字元');
+ const checked=await unlock(envelope,current,argon2id);
+ if(checked.dek!==bundle.dek||checked.sync!==bundle.sync)throw Error('目前主密碼不正確');
+ const salt=random(16);
+ const master=await seal(await masterKey(password,salt,argon2id),bundle,`vault:${envelope.id}:master`);
+ return {oldSalt:envelope.salt,oldMaster:envelope.master,salt:b64(salt),master};
+}

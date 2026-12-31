@@ -44,7 +44,7 @@ try{
   await page.setViewportSize({width:1280,height:800});
   const cdp=await context.newCDPSession(page);await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',ctap2Version:'ctap2_1',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true,hasPrf:true}});
-  await page.getByRole('button',{name:'通行金鑰',exact:true}).click();
+  await page.getByRole('button',{name:'設定',exact:true}).click();await page.getByRole('button',{name:/通行金鑰.*管理裝置/}).click();
   page.once('dialog',d=>d.accept('Virtual test key'));
   await page.getByRole('button',{name:'註冊通行金鑰'}).click();await page.getByText('Virtual test key',{exact:true}).waitFor({timeout:10000});
   await page.getByRole('button',{name:'‹ 返回',exact:true}).click();
@@ -82,16 +82,17 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  });
  const mp=await mobile.newPage();mp.on('pageerror',e=>errors.push(e.message));
  await mp.goto(base);await mp.getByLabel('密碼庫 ID').fill(id);await mp.getByLabel('主密碼',{exact:true}).fill('fake browser integration passphrase');await mp.getByRole('button',{name:'解鎖',exact:true}).last().click();
- await mp.getByRole('button',{name:'指紋設定'}).waitFor();
- await mp.getByRole('button',{name:'指紋設定'}).click();await mp.getByText('已啟用指紋解鎖',{exact:true}).waitFor();
- await mp.getByRole('button',{name:'鎖定',exact:true}).click();await mp.getByRole('button',{name:'指紋解鎖',exact:true}).click();await mp.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
- await mp.getByRole('button',{name:'指紋設定'}).waitFor();
- await mp.evaluate(()=>mockMode('cancel'));await mp.getByRole('button',{name:'還原備份／匯入舊版'}).click();await mp.getByRole('button',{name:'指紋設定'}).waitFor();
- await mp.evaluate(()=>mockMode('import'));mp.once('dialog',d=>d.accept());await mp.getByRole('button',{name:'還原備份／匯入舊版'}).click();await mp.getByRole('button',{name:/Legacy test entry/}).waitFor({timeout:10000});
+ await mp.getByRole('button',{name:'設定',exact:true}).click();
+ await mp.getByRole('button',{name:/指紋設定/}).click();await mp.getByText('已啟用指紋解鎖',{exact:true}).waitFor();
+ await mp.getByRole('button',{name:'‹ 返回',exact:true}).click();await mp.getByRole('button',{name:'鎖定',exact:true}).click();await mp.getByRole('button',{name:'指紋解鎖',exact:true}).click();await mp.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
+ await mp.getByRole('button',{name:'設定',exact:true}).click();
+ await mp.evaluate(()=>mockMode('cancel'));await mp.getByRole('button',{name:/還原備份／匯入舊版/}).click();await mp.getByRole('button',{name:/指紋設定/}).waitFor();
+ await mp.evaluate(()=>mockMode('import'));mp.once('dialog',d=>d.accept());await mp.getByRole('button',{name:/還原備份／匯入舊版/}).click();await mp.getByRole('button',{name:/Legacy test entry/}).waitFor({timeout:10000});
  await mp.getByText('已同步',{exact:true}).first().waitFor();
  assert(!(await mp.locator('body').innerText()).includes('FAKE_LEGACY_ONLY'));
  await mp.evaluate(()=>mockBackground());await mp.getByRole('heading',{name:'解鎖密碼庫'}).waitFor();await mobile.close();
  console.log('PASS: simulated native picker cancel and legacy merge, biometric enrollment/unlock, normal background lock');
+ if(process.env.VAULT_SCREENSHOT){await page.screenshot({path:process.env.VAULT_SCREENSHOT});}
  assert.deepEqual(errors,[]);
  const raw=await page.evaluate(()=>JSON.stringify(localStorage));assert(!raw.includes('FAKE_BROWSER_SECRET'));
  console.log('PASS: Chromium desktop/mobile UI, encrypted setup and save, masked secret, offline master unlock, resync');

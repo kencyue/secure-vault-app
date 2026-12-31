@@ -1,5 +1,5 @@
 """Single-tenant encrypted blob store. Development only; bind loopback."""
-import argparse, base64, hashlib, hmac, json, os, re, secrets, sqlite3, uuid, sys, time, threading
+import argparse, base64, hashlib, hmac, json, os, re, secrets, sqlite3, uuid, sys, time, threading, subprocess, tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -52,6 +52,22 @@ class Store:
             row=d.execute('SELECT auth,revision,payload FROM vault WHERE id=?',(id,)).fetchone()
             if not row or not hmac.compare_digest(row[0],digest(token)): raise Denied()
             return {'revision':row[1],'payload':json.loads(row[2])}
+    def authorize(self,id,token):
+        with self.db() as d:
+            row=d.execute('SELECT auth FROM vault WHERE id=?',(id,)).fetchone()
+            if not row or not hmac.compare_digest(row[0],digest(token)):raise Denied()
+    def change_master(self,id,token,old_salt,old_master,salt,master):
+        if len(base64.b64decode(salt,validate=True))!=16:raise ValueError('salt')
+        valid_box(master);valid_box(old_master)
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            row=d.execute('SELECT auth,envelope FROM vault WHERE id=?',(id,)).fetchone()
+            if not row or not hmac.compare_digest(row[0],digest(token)):raise Denied()
+            env=json.loads(row[1])
+            if env['salt']!=old_salt or env['master']!=old_master:raise Conflict()
+            env.update(salt=salt,master=master)
+            d.execute('UPDATE vault SET envelope=? WHERE id=?',(canon(env),id))
+        return env
     def put(self,id,token,revision,box):
         if type(revision)!=int or not 1<=revision<2**53-1: raise ValueError('revision')
         valid_box(box)
@@ -63,9 +79,38 @@ class Store:
             d.execute('UPDATE vault SET revision=?,payload=? WHERE id=?',(revision+1,canon(box),id))
             return {'revision':revision+1}
 
+class Gateway:
+    """One externally provisioned HTTP Basic account; never create new accounts."""
+    def __init__(self,path):
+        self.path=Path(path);self.lock=threading.Lock()
+    @staticmethod
+    def hash(password,salt=None):
+        cmd=['openssl','passwd','-6','-stdin']
+        if salt is not None:cmd+=['-salt',salt]
+        return subprocess.run(cmd,input=password+'\n',text=True,capture_output=True,check=True,timeout=10).stdout.strip()
+    def change(self,old_user,old_password,new_user,new_password):
+        if not all(isinstance(v,str) for v in (old_user,old_password,new_user,new_password)):raise ValueError('credentials')
+        if not re.fullmatch(r'[A-Za-z0-9_.@-]{1,64}',old_user) or not re.fullmatch(r'[A-Za-z0-9_.@-]{1,64}',new_user):raise ValueError('username')
+        if not re.fullmatch(r'[!-~]{1,128}',old_password) or not re.fullmatch(r'[!-~]{16,128}',new_password):raise ValueError('password')
+        with self.lock:
+            current=self.path.read_text().strip().split(':',1)
+            if len(current)!=2 or not hmac.compare_digest(current[0],old_user):raise Denied()
+            match=re.fullmatch(r'\$6\$([./A-Za-z0-9]{1,16})\$[./A-Za-z0-9]{86}',current[1])
+            if not match or not hmac.compare_digest(self.hash(old_password,match[1]),current[1]):raise Denied()
+            hashed=self.hash(new_password)
+            fd,tmp=tempfile.mkstemp(prefix='.gateway-',dir=self.path.parent)
+            try:
+                with os.fdopen(fd,'w') as f:
+                    os.fchmod(f.fileno(),0o640);f.write(new_user+':'+hashed+'\n');f.flush();os.fsync(f.fileno())
+                os.replace(tmp,self.path)
+            finally:
+                if os.path.exists(tmp):os.unlink(tmp)
+        return {'changed':True}
+
 class Handler(BaseHTTPRequestHandler):
     store=None
     passkeys=None
+    gateway=None
     rate_lock=threading.Lock()
     rates={}
     def rate(self):
@@ -114,6 +159,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200,result)
             if method=='POST' and path=='/api/setup':
                 b=self.body();self.store.setup(self.auth(),b['envelope'],b['sync'],b['payload']);return self.reply(201,{'revision':1})
+            change=re.fullmatch(r'/api/(master|gateway)/([0-9a-f-]+)',path)
+            if change and UUID.fullmatch(change[2]):
+                if method!='POST':return self.reply(405,{'error':'method'})
+                kind,id=change.groups()
+                self.store.authorize(id,self.auth())
+                b=self.body()
+                if kind=='master':return self.reply(200,self.store.change_master(id,self.auth(),b['oldSalt'],b['oldMaster'],b['salt'],b['master']))
+                if not self.gateway:return self.reply(503,{'error':'gateway not configured'})
+                return self.reply(200,self.gateway.change(b['oldUser'],b['oldPassword'],b['newUser'],b['newPassword']))
             m=re.fullmatch(r'/api/(envelope|vault)/([0-9a-f-]+)',path)
             if not m or not UUID.fullmatch(m[2]):return self.reply(404,{'error':'not found'})
             if method=='GET' and m[1]=='envelope':return self.reply(200,self.store.envelope(m[2]))
@@ -129,10 +183,11 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     os.umask(0o077)
-    p=argparse.ArgumentParser();p.add_argument('--db',required=True);p.add_argument('--provision',action='store_true');p.add_argument('--port',type=int,default=8765);p.add_argument('--origin');a=p.parse_args();s=Store(a.db)
+    p=argparse.ArgumentParser();p.add_argument('--db',required=True);p.add_argument('--provision',action='store_true');p.add_argument('--port',type=int,default=8765);p.add_argument('--origin');p.add_argument('--gateway-file');a=p.parse_args();s=Store(a.db)
     if a.provision:print(s.provision())
     else:
         Handler.store=s
+        if a.gateway_file:Handler.gateway=Gateway(a.gateway_file)
         if a.origin:
             sys.modules['server']=sys.modules[__name__]
             from passkeys import Passkeys

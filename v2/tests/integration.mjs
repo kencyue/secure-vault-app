@@ -1,16 +1,18 @@
 // End-to-end protocol exercise, using the actual shipped Argon2 WASM dependency.
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
-import {initialize,unlock,recover,encryptVault,decryptVault} from '../web/crypto.mjs';
+import {initialize,unlock,recover,encryptVault,decryptVault,changeMaster} from '../web/crypto.mjs';
 const require=createRequire(import.meta.url), {argon2id}=require('../web/argon2.umd.min.js');
 const dir=mkdtempSync(join(tmpdir(),'vault-v2-integration-')), db=join(dir,'test.sqlite');
 const python=process.env.PYTHON||'python3';const port=Number(process.env.VAULT_TEST_PORT||18876);
 const setup=spawnSync(python,['server.py','--db',db,'--provision'],{encoding:'utf8'});assert.equal(setup.status,0);const token=setup.stdout.trim();
-const server=spawn(python,['server.py','--db',db,'--port',String(port)],{stdio:'ignore'});
+const gateways=join(dir,'htpasswd');
+const hash=spawnSync('openssl',['passwd','-6','-stdin'],{input:'fake-original-gateway-123\n',encoding:'utf8'});assert.equal(hash.status,0);writeFileSync(gateways,'ken:'+hash.stdout.trim()+'\n');
+const server=spawn(python,['server.py','--db',db,'--port',String(port),'--gateway-file',gateways],{stdio:'ignore'});
 const base=`http://127.0.0.1:${port}`;
 const req=(path,method='GET',body,auth)=>fetch(base+path,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Authorization:'Bearer '+auth}:{})},...(body?{body:JSON.stringify(body)}:{})});
 try{
@@ -29,6 +31,19 @@ try{
  assert.equal((await req('/api/vault/'+env.id,'PUT',{revision:1,payload:box},second.sync)).status,200);
  assert.equal((await req('/api/vault/'+env.id,'PUT',{revision:1,payload:box},bundle.sync)).status,409);
  const last=await (await req('/api/vault/'+env.id,'GET',undefined,bundle.sync)).json();assert.equal(last.revision,2);assert.deepEqual(await decryptVault(bundle,env.id,2,last.payload),changed);
+ const update=await changeMaster(env,bundle,'fictional integration master phrase','fictional rotated master phrase',argon2id);
+ assert.equal((await req('/api/master/'+env.id,'POST',update,'wrong')).status,403);
+ const rotation=await req('/api/master/'+env.id,'POST',update,bundle.sync);assert.equal(rotation.status,200);
+ const newEnv=await rotation.json();assert.deepEqual(await unlock(newEnv,'fictional rotated master phrase',argon2id),bundle);
+ await assert.rejects(unlock(newEnv,'fictional integration master phrase',argon2id));
+ assert.deepEqual(await recover(newEnv,init.recoveryCode),bundle);
+ assert.equal((await req('/api/master/'+env.id,'POST',update,bundle.sync)).status,409);
+ const gateUpdate={oldUser:'ken',oldPassword:'fake-original-gateway-123',newUser:'fictional',newPassword:'fake-replaced-gateway-456'};
+ assert.equal((await req('/api/gateway/'+env.id,'POST',gateUpdate,'wrong')).status,403);
+ assert.equal((await req('/api/gateway/'+env.id,'POST',{...gateUpdate,oldPassword:'wrong'},bundle.sync)).status,403);
+ assert.equal((await req('/api/gateway/'+env.id,'POST',gateUpdate,bundle.sync)).status,200);
+ assert(readFileSync(gateways,'utf8').startsWith('fictional:$6$'));
+ assert.equal((await req('/api/gateway/'+env.id,'POST',gateUpdate,bundle.sync)).status,403);
  const bytes=readFileSync(db);assert(!bytes.includes(Buffer.from('FAKE_INTEGRATION_ONLY_918273')));assert(!bytes.includes(Buffer.from(bundle.sync)));
  console.log('PASS: real WASM Argon2id, setup, two-client unlock, encrypted SQLite, recovery, CAS conflict, unauthorized rejection');
 }finally{server.kill();await new Promise(resolve=>server.once('exit',resolve));rmSync(dir,{recursive:true,force:true})}
