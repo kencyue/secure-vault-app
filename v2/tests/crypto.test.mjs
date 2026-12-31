@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {argon2Sync} from 'node:crypto';
 import {initialize,unlock,recover,encryptVault,decryptVault,changeMaster} from '../web/crypto.mjs';
-import {importLegacy,templateFields,itemTemplates} from '../web/model.mjs';
+import {importLegacy,templateFields,itemTemplates,reorderItems} from '../web/model.mjs';
 const argon=async({password,salt,memorySize,iterations,parallelism,hashLength})=>new Uint8Array(argon2Sync('argon2id',{message:Buffer.from(password),nonce:salt,memory:memorySize,passes:iterations,parallelism,tagLength:hashLength}));
 test('master and recovery unlock same random key; tampering and revision mismatch fail',async()=>{
  const {envelope,recoveryCode,bundle}=await initialize('test-only long master phrase',argon);
@@ -27,3 +27,5 @@ test('master and recovery unlock same random key; tampering and revision mismatc
 test('reject invalid backup',()=>assert.throws(()=>importLegacy({version:1,groups:[{name:'x',items:null}]})));
 
 test('templates are independently editable arbitrary fields',()=>{assert.equal(templateFields('pin').length,1);assert.equal(templateFields('login').length,2);assert.equal(templateFields('note')[0].multiline,true);const a=templateFields('wifi');a[0].label='changed';assert.equal(templateFields('wifi')[0].label,'網路名稱（SSID）');assert.equal(itemTemplates.length,7);assert.throws(()=>templateFields('unknown'));});
+
+test('sort requires an exact category permutation; no cross-category or missing records',()=>{const a={id:'a',title:'A',fields:[]},b={id:'b',title:'B',fields:[]},c={id:'c',title:'C',fields:[]};const v={version:2,groups:[{id:'one',items:[a,b]},{id:'two',items:[c]}]};const r=reorderItems(v,'one',['b','a']);assert.deepEqual(r.groups[0].items,[b,a]);assert.deepEqual(v.groups[0].items,[a,b]);assert.deepEqual(r.groups[1].items,[c]);assert.throws(()=>reorderItems(v,'one',['a','c']));assert.throws(()=>reorderItems(v,'one',['a','a']));assert.throws(()=>reorderItems(v,'one',['a']));});

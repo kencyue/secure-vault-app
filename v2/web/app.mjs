@@ -1,5 +1,5 @@
 import {initialize,unlock,recover,encryptVault,decryptVault,changeMaster} from './crypto.mjs';
-import {importLegacy,emptyVault,generatePassword,itemTemplates,templateFields} from './model.mjs';
+import {importLegacy,emptyVault,generatePassword,itemTemplates,templateFields,reorderItems} from './model.mjs';
 import {enrollPasskey,unlockPasskey,listPasskeys,revokePasskey} from './passkey.mjs';
 import {readCache,storeCache,dropCache,queueDraft,cachedData,backupObject,restoreBackup} from './cache.mjs';
 import {native,nativeAvailable,nativeProtect,nativeUnlock,nativeForget,nativeRequest,setGateway,clearGateway,nativePickJson} from './native.mjs';
@@ -30,7 +30,7 @@ let cache,offline=false,envelope,bundle,data,revision,selected,filter='all',quer
 function notice(msg){const n=document.querySelector('#notice');n.textContent=msg;n.className='show';setTimeout(()=>n.className='',3500)}
 function argon(opts){if(!globalThis.hashwasm?.argon2id)throw Error('Argon2id 模組未載入');return globalThis.hashwasm.argon2id(opts)}
 async function api(path,method='GET',body,token){const headers={...(body?{'Content-Type':'application/json'}:{}),...(token?{'X-Vault-Authorization':'Bearer '+token}:{})};if(native)return nativeRequest(path,method,body,headers);const r=await fetch(path,{method,cache:'no-store',headers,...(body?{body:JSON.stringify(body)}:{})});if(!r.ok){const e=Error(r.status===409?'同步衝突：保留本機草稿，不會覆蓋其他裝置':`操作失敗 (${r.status})`);e.status=r.status;throw e;}return r.json()}
-function lock(){if(external){clearTimeout(external.deadline);external=undefined}document.body.classList.remove('system-ui');clearGateway();epoch++;bundle=data=envelope=cache=undefined;offline=false;selected=undefined;revision=undefined;revealed.clear();clearTimeout(timer);login()}
+function lock(){destroySortables();if(external){clearTimeout(external.deadline);external=undefined}document.body.classList.remove('system-ui');clearGateway();epoch++;bundle=data=envelope=cache=undefined;offline=false;selected=undefined;revision=undefined;revealed.clear();clearTimeout(timer);login()}
 function touch(){clearTimeout(timer);if(bundle)timer=setTimeout(lock,300000)}
 document.addEventListener('pointerdown',touch);document.addEventListener('keydown',touch);function background(){if(!external)lock()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)background()});
@@ -196,10 +196,66 @@ function settings(){
  const themeRow=el('div',undefined,'appearance-row');const words=el('div',undefined,'settingswords');words.append(el('strong','顯示主題'),el('small','亮色、暗色或跟隨系統'));themeRow.append(words,themeControl());appearance.append(themeRow);d.append(appearance);
  group('登入與安全性',[['變更網站登入帳密','修改網頁與 App 共用的通行帳密',gatewaySettings],['變更主密碼','重新加密主密碼金鑰，不改動資料',masterSettings],[native?'指紋設定':'通行金鑰',native?'使用 Android 生物辨識解鎖':'管理裝置的通行金鑰',native?fingerprintSettings:deviceSettings],['鎖定密碼庫','立即清除解鎖狀態',lock]]);
  group('資料管理',[['分類管理','新增、重新命名與排序',categories],['加密備份','匯出加密 JSON',downloadBackup],['還原備份／匯入舊版','合併舊版或還原加密備份',restoreFile],...(cache?.pending?[['處理同步草稿','解決同步衝突',resolveConflict]]:[])]);
- const about=el('small','Secure Vault 2.1.2 · 尚未完成正式安全審查','about-version');d.append(about);
+ const about=el('small','Secure Vault 2.1.3 · 尚未完成正式安全審查','about-version');d.append(about);
+}
+let sortables=[],disposingSorts=false;
+function destroySortables(){disposingSorts=true;const current=sortables;sortables=[];for(const sortable of current){try{sortable.destroy()}catch{}}disposingSorts=false}
+async function commitOrder(groupId,ids,generation){
+ if(generation!==epoch||!bundle)return;
+ try{
+  if(busy||query||filter==='fav')throw Error('請先完成同步或清除篩選');
+  const group=data.groups.find(g=>g.id===groupId);
+  if(group?.items.every((item,i)=>item.id===ids[i]))return;
+  await save(reorderItems(data,groupId,ids));
+ }catch(e){if(epoch===generation){render();notice(e.message)}}
+}
+function installSortable(container,groupId){
+ if(!globalThis.Sortable)return;
+ const generation=epoch;
+ const sortable=new globalThis.Sortable(container,{
+  animation:150,handle:'.drag-handle',draggable:'.sortable-row',dataIdAttr:'data-id',
+  forceFallback:true,fallbackOnBody:true,fallbackTolerance:4,touchStartThreshold:4,
+  ghostClass:'sort-ghost',chosenClass:'sort-chosen',dragClass:'sort-drag',
+  onMove:()=>!busy&&epoch===generation&&!query&&filter!=='fav',
+  onEnd:()=>{if(disposingSorts)return;const ids=sortable.toArray();void commitOrder(groupId,ids,generation)}
+ });
+ sortables.push(sortable);
 }
 function current(){for(const g of data.groups){const i=g.items.find(i=>i.id===selected);if(i)return{g,i}}return{}}
-function render(){if(!bundle)return;root.replaceChildren();const layout=el('div',undefined,'layout'+(selected?' selected':''));const side=el('aside',undefined,'sidebar');side.append(brand());const nav=(title,id)=>button(title,()=>{filter=id;selected=undefined;query='';render()},'nav '+(filter===id?'active':''));side.append(el('p','密碼庫','sidehead'),nav('所有項目','all'),nav('我的收藏','fav'),el('p','分類','sidehead'));for(const g of data.groups)side.append(nav(g.name,g.id));side.append(button('＋ 新增分類',()=>{const name=prompt('分類名稱');if(name?.trim()){let n=structuredClone(data);n.groups.push({id:crypto.randomUUID(),name:name.trim(),items:[]});return save(n)}}),el('div',undefined,'spacer'));const tools=el('div',undefined,'toolbar');tools.append(button('同步',syncNow,'quiet'),button('鎖定',lock,'quiet'),button('設定',settings,'settingsbtn'));const state=el('small',cache?.pending?'有未同步的加密草稿':offline?'離線模式':'已同步','syncstate'+(cache?.pending||offline?' pending':''));side.append(state,tools);const listing=el('section',undefined,'listing');const top=el('div',undefined,'top');const headings=el('div',undefined,'listheading');headings.append(el('h2','密碼項目'),el('small',data.groups.reduce((n,g)=>n+g.items.filter(i=>filter==='all'||(filter==='fav'&&i.favorite)||filter===g.id).length,0)+' 個項目'));top.append(headings,button('＋ 新增',()=>edit(), 'primary'));listing.append(top);const mobile=el('select',undefined,'mobile');for(const [id,name] of [['all','所有項目'],['fav','收藏'],...data.groups.map(g=>[g.id,g.name])]){const o=el('option',name);o.value=id;mobile.append(o)}mobile.value=filter;mobile.onchange=()=>{filter=mobile.value;selected=undefined;render()};listing.append(mobile);let search=el('input',undefined,'search');search.placeholder='搜尋標題或欄位名稱';search.value=query;const list=el('div',undefined,'items');function fill(){list.replaceChildren();for(const g of data.groups)for(const i of g.items){if(filter==='fav'&&!i.favorite||filter!=='all'&&filter!=='fav'&&filter!==g.id)continue;if(query&&!([i.title,...i.fields.map(f=>f.label)].join(' ').toLowerCase().includes(query.toLowerCase())))continue;const b=button('',()=>{selected=i.id;revealed.clear();render()},'item '+(selected===i.id?'active':''));const t=el('span',undefined,'itemtxt');t.append(el('strong',i.title),el('small',g.name));b.append(el('span',i.title[0]||'•','avatar'),t);list.append(b)}if(!list.children.length)list.append(el('p','沒有符合項目','muted'))}search.oninput=()=>{query=search.value;fill()};listing.append(search,list);fill();const detail=el('section',undefined,'detail');const {g,i}=current();if(!i){const empty=el('div',undefined,'empty');empty.append(el('h2','選擇一個項目'),el('p','從左側清單選取一筆資料。'));detail.append(empty)}else{detail.append(button('‹ 返回',()=>{selected=undefined;revealed.clear();render()},'mobile'));const h=el('div',undefined,'detailhead');const t=el('div');t.append(el('h2',i.title),el('small',g.name));h.append(el('span',i.title[0]||'•','avatar'),t,button(i.favorite?'★':'☆',()=>{let n=structuredClone(data);n.groups.find(x=>x.id===g.id).items.find(x=>x.id===i.id).favorite=!i.favorite;return save(n)}));const actions=el('div',undefined,'detailactions');actions.append(button('編輯項目',()=>edit(g,i),'primary'));detail.append(h,actions);for(const f of i.fields){const field=el('div',undefined,'field'),row=el('div',undefined,'fieldrow');field.append(el('label',f.label));row.append(el('span',f.hidden&&!revealed.has(f.id)?'••••••••••':f.value,'fieldvalue'));if(f.hidden)row.append(button(revealed.has(f.id)?'隱藏':'顯示',()=>{revealed.has(f.id)?revealed.delete(f.id):revealed.add(f.id);render()}));row.append(button('複製',async()=>{await navigator.clipboard.writeText(f.value);notice('已複製')}));field.append(row);detail.append(field)}detail.append(button('刪除',()=>{if(!confirm('刪除此項目？'))return;const n=structuredClone(data);n.groups.find(x=>x.id===g.id).items=n.groups.find(x=>x.id===g.id).items.filter(x=>x.id!==i.id);selected=undefined;return save(n)},'danger'))}layout.append(side,listing,detail);root.append(layout)}
+function render(){if(!bundle)return;destroySortables();root.replaceChildren();const layout=el('div',undefined,'layout'+(selected?' selected':''));const side=el('aside',undefined,'sidebar');side.append(brand());const nav=(title,id)=>button(title,()=>{filter=id;selected=undefined;query='';render()},'nav '+(filter===id?'active':''));side.append(el('p','密碼庫','sidehead'),nav('所有項目','all'),nav('我的收藏','fav'),el('p','分類','sidehead'));for(const g of data.groups)side.append(nav(g.name,g.id));side.append(button('＋ 新增分類',()=>{const name=prompt('分類名稱');if(name?.trim()){let n=structuredClone(data);n.groups.push({id:crypto.randomUUID(),name:name.trim(),items:[]});return save(n)}}),el('div',undefined,'spacer'));const tools=el('div',undefined,'toolbar');tools.append(button('同步',syncNow,'quiet'),button('鎖定',lock,'quiet'),button('設定',settings,'settingsbtn'));const state=el('small',cache?.pending?'有未同步的加密草稿':offline?'離線模式':'已同步','syncstate'+(cache?.pending||offline?' pending':''));side.append(state,tools);const listing=el('section',undefined,'listing');const top=el('div',undefined,'top');const headings=el('div',undefined,'listheading');headings.append(el('h2','密碼項目'),el('small',data.groups.reduce((n,g)=>n+g.items.filter(i=>filter==='all'||(filter==='fav'&&i.favorite)||filter===g.id).length,0)+' 個項目'));top.append(headings,button('＋ 新增',()=>edit(), 'primary'));listing.append(top);const mobile=el('select',undefined,'mobile');for(const [id,name] of [['all','所有項目'],['fav','收藏'],...data.groups.map(g=>[g.id,g.name])]){const o=el('option',name);o.value=id;mobile.append(o)}mobile.value=filter;mobile.onchange=()=>{filter=mobile.value;selected=undefined;render()};listing.append(mobile);let search=el('input',undefined,'search');search.placeholder='搜尋標題或欄位名稱';search.value=query;const list=el('div',undefined,'items');const sortHint=el('small','拖曳右側把手可調整分類內的順序','sort-hint');
+ function fill(){
+  destroySortables();list.replaceChildren();let count=0,canSort=false;
+  const sortableView=!query&&filter!=='fav'&&!!globalThis.Sortable;
+  for(const g of data.groups){
+   if(filter!=='all'&&filter!=='fav'&&filter!==g.id)continue;
+   const visible=g.items.filter(i=>(filter!=='fav'||i.favorite)&&(!query||[i.title,...i.fields.map(f=>f.label)].join(' ').toLowerCase().includes(query.toLowerCase())));
+   if(!visible.length)continue;
+   const section=el('section',undefined,'item-section'),rows=el('div',undefined,'sort-list');
+   const reorder=sortableView&&visible.length===g.items.length&&visible.length>1;
+   if(filter==='all'&&data.groups.length>1)section.append(el('h3',g.name,'item-group-heading'));
+   for(const i of visible){
+    const row=el('div',undefined,'sortable-row');row.dataset.id=i.id;
+    const b=button('',()=>{selected=i.id;revealed.clear();render()},'item '+(selected===i.id?'active':''));
+    const t=el('span',undefined,'itemtxt');t.append(el('strong',i.title),el('small',g.name));b.append(el('span',i.title[0]||'•','avatar'),t);row.append(b);
+    if(reorder){
+     const generation=epoch;
+     const handle=button('⠿',()=>{},'drag-handle');handle.setAttribute('aria-label','拖曳排序：'+i.title);handle.title='拖曳排序，或用方向鍵上下移動';
+     handle.addEventListener('keydown',e=>{
+      if(!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();
+      if(epoch!==generation||busy||!bundle)return;
+      const ids=g.items.map(x=>x.id),from=ids.indexOf(i.id),to=from+(e.key==='ArrowUp'?-1:1);
+      if(to<0||to>=ids.length)return;[ids[from],ids[to]]=[ids[to],ids[from]];void commitOrder(g.id,ids,generation);
+     });
+     row.append(handle);canSort=true;
+    }
+    rows.append(row);count++;
+   }
+   section.append(rows);list.append(section);if(reorder)installSortable(rows,g.id);
+  }
+  sortHint.hidden=!canSort;if(!count)list.append(el('p','沒有符合項目','muted'));
+ }
+ search.oninput=()=>{query=search.value;fill()};
+ listing.append(search,sortHint,list);fill();const detail=el('section',undefined,'detail');const {g,i}=current();if(!i){const empty=el('div',undefined,'empty');empty.append(el('h2','選擇一個項目'),el('p','從左側清單選取一筆資料。'));detail.append(empty)}else{detail.append(button('‹ 返回',()=>{selected=undefined;revealed.clear();render()},'mobile'));const h=el('div',undefined,'detailhead');const t=el('div');t.append(el('h2',i.title),el('small',g.name));h.append(el('span',i.title[0]||'•','avatar'),t,button(i.favorite?'★':'☆',()=>{let n=structuredClone(data);n.groups.find(x=>x.id===g.id).items.find(x=>x.id===i.id).favorite=!i.favorite;return save(n)}));const actions=el('div',undefined,'detailactions');actions.append(button('編輯項目',()=>edit(g,i),'primary'));detail.append(h,actions);for(const f of i.fields){const field=el('div',undefined,'field'),row=el('div',undefined,'fieldrow');field.append(el('label',f.label));row.append(el('span',f.hidden&&!revealed.has(f.id)?'••••••••••':f.value,'fieldvalue'));if(f.hidden)row.append(button(revealed.has(f.id)?'隱藏':'顯示',()=>{revealed.has(f.id)?revealed.delete(f.id):revealed.add(f.id);render()}));row.append(button('複製',async()=>{await navigator.clipboard.writeText(f.value);notice('已複製')}));field.append(row);detail.append(field)}detail.append(button('刪除',()=>{if(!confirm('刪除此項目？'))return;const n=structuredClone(data);n.groups.find(x=>x.id===g.id).items=n.groups.find(x=>x.id===g.id).items.filter(x=>x.id!==i.id);selected=undefined;return save(n)},'danger'))}layout.append(side,listing,detail);root.append(layout)}
 function edit(group,item){
  if(!data.groups.length){notice('請先新增分類');return}
  const d=root.querySelector('.detail');root.querySelector('.layout').classList.add('selected');

@@ -138,3 +138,15 @@ button.primary{color:var(--primary-ink);box-shadow:0 3px 8px #225aa425}
  .login-head .brand{font-size:17px}.login-head .theme-select{min-width:88px;padding:8px;font-size:12px}
  .appearance-row .theme-select{min-width:108px}
 }
+
+/* Sorting is restricted to complete category lists. Dedicated handles leave taps and scroll intact. */
+.sort-hint{display:block;margin:0 2px 9px;font-size:11px;color:var(--muted)}
+.sort-hint[hidden]{display:none}
+.item-section{display:grid;gap:7px;min-width:0}.item-group-heading{font-size:12px;font-weight:700;color:var(--muted);margin:9px 3px 2px}
+.sort-list{display:grid;gap:4px}.sortable-row{display:flex;align-items:center;min-width:0;border-radius:12px;gap:3px}
+.sortable-row .item{flex:1;min-width:0;margin:0;width:auto}
+.drag-handle{flex:none;min-width:34px;min-height:44px;padding:5px;font-size:22px;color:var(--muted);background:transparent;cursor:grab;touch-action:none;user-select:none;border:1px solid transparent}
+.drag-handle:hover,.drag-handle:focus-visible{background:var(--soft);color:var(--accent)}.drag-handle:active{cursor:grabbing}
+.sort-ghost{opacity:.45;background:var(--soft)}.sort-chosen{background:var(--soft);outline:1px solid var(--selection-border)}
+.sort-drag,.sortable-fallback{opacity:.96!important;box-shadow:var(--shadow);background:var(--panel);border-radius:12px}
+@media(max-width:800px){.sort-list{gap:8px}.sortable-row{gap:4px}.drag-handle{min-width:38px;border:1px solid var(--line);background:var(--panel);border-radius:10px}.sortable-row .item{min-width:0}.sort-hint{margin-top:2px}.item-group-heading{margin:6px 3px 2px}}

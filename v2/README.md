@@ -73,3 +73,6 @@ New items start as a single custom field. The format selector offers login, sing
 
 ### 2.1.2 Appearance and branding
 The launcher and in-app brand use Secure Vault, with no test/development suffix in the display name. The isolated test package ID and signing key remain unchanged; this is not a formal security release. Light, dark and follow-system themes are selectable on the login and Settings screens, saved locally per device, and respond to system theme changes. Authentication, encrypted record format and backend configuration are unchanged.
+
+### 2.1.3 Item ordering
+Drag the dedicated handle on a category's complete item list (desktop and touch), or use up/down keys while focused on the handle. All-item view displays groups separately and permits reordering within each group. Search and favorites disable drag to avoid moving hidden records. SortableJS 1.15.6 is vendored locally with its MIT license; npm tarball SHA-512 verified (see source distribution). Reordering changes only the encrypted items array, uses ordinary revision/CAS synchronization, preserves every record, and works offline via the encrypted draft.

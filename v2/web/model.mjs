@@ -30,3 +30,12 @@ export function templateFields(id){
  const t=itemTemplates.find(t=>t.id===id);if(!t)throw Error('不支援的格式');
  return t.fields.map(([label,hidden,multiline=false])=>({label,value:'',hidden,multiline}));
 }
+
+// Preserve every existing record; callers must supply an exact permutation within one category.
+export function reorderItems(vault,groupId,orderedIds){
+ const group=vault.groups.find(g=>g.id===groupId);
+ if(!group||!Array.isArray(orderedIds)||orderedIds.length!==group.items.length||new Set(orderedIds).size!==orderedIds.length)throw Error('排序資料已變更');
+ const byId=new Map(group.items.map(i=>[i.id,i]));
+ if(byId.size!==group.items.length||orderedIds.some(id=>!byId.has(id)))throw Error('排序資料已變更');
+ return {...vault,groups:vault.groups.map(g=>g.id===groupId?{...g,items:orderedIds.map(id=>byId.get(id))}:g)};
+}

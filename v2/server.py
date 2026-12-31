@@ -138,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
         path=self.path.split('?')[0]; method=self.command
         try:
             if method=='GET' and path=='/health': return self.reply(200,{'status':'development'})
-            if method=='GET' and path in ('/','/index.html','/style.css','/app.mjs','/crypto.mjs','/model.mjs','/argon2.umd.min.js','/passkey.mjs','/cache.mjs','/native.mjs','/native-config.mjs','/sw.js','/manifest.json'):
+            if method=='GET' and path in ('/','/index.html','/style.css','/app.mjs','/crypto.mjs','/model.mjs','/argon2.umd.min.js','/sortable.min.js','/passkey.mjs','/cache.mjs','/native.mjs','/native-config.mjs','/sw.js','/manifest.json'):
                 name='index.html' if path=='/' else path[1:]; f=self.web/name
                 if not f.is_file():return self.reply(404,{'error':'not found'})
                 mime={'html':'text/html; charset=utf-8','css':'text/css','mjs':'text/javascript','js':'text/javascript','json':'application/manifest+json'}[name.split('.')[-1]]

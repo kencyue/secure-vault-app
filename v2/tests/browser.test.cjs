@@ -44,16 +44,32 @@ try{
  await page.getByRole('button',{name:'儲存並同步'}).click();await page.getByRole('heading',{name:'Fake login',exact:true}).waitFor();
  await page.getByText('已同步',{exact:true}).first().waitFor();
  assert(!(await page.locator('body').innerText()).includes('FAKE_BROWSER_SECRET'));
+ // Create second record and exercise real SortableJS mouse drag with dedicated handle.
+ await page.getByRole('button',{name:'＋ 新增',exact:true}).click();
+ await page.getByLabel('格式',{exact:true}).selectOption('pin');await page.getByLabel('標題').fill('Second synthetic entry');await page.getByLabel('內容',{exact:true}).fill('FAKE_PIN');
+ await page.getByRole('button',{name:'儲存並同步'}).click();await page.getByRole('heading',{name:'Second synthetic entry',exact:true}).waitFor();await page.getByText('已同步',{exact:true}).first().waitFor();
+ const order=async p=>p.locator('.sort-list .itemtxt strong').allTextContents();
+ assert.deepEqual(await order(page),['Fake login','Second synthetic entry']);
+ const handle=await page.locator('.drag-handle').first().boundingBox(),target=await page.locator('.sortable-row').last().boundingBox();
+ await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();
+ await page.mouse.move(handle.x+handle.width/2,target.y+target.height-2,{steps:12});await page.waitForTimeout(200);await page.mouse.up();
+ await page.waitForFunction(()=>document.querySelector('.sort-list .itemtxt strong')?.textContent==='Second synthetic entry');
+ await page.getByText('已同步',{exact:true}).first().waitFor();
+ await page.getByPlaceholder('搜尋標題或欄位名稱').fill('Second');assert.equal(await page.locator('.drag-handle').count(),0);
+ await page.getByPlaceholder('搜尋標題或欄位名稱').fill('');
+ assert.deepEqual(await order(page),['Second synthetic entry','Fake login']);
+ // Select original account to keep subsequent mobile workflow unchanged.
+ await page.locator('.item').filter({hasText:'Fake login'}).click();
  // Small-screen layout.
  await page.setViewportSize({width:390,height:844});assert(await page.getByRole('button',{name:'‹ 返回',exact:true}).isVisible());
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
- await page.getByRole('button',{name:'‹ 返回',exact:true}).click();await page.getByRole('button',{name:/Fake login/}).click();
+ await page.getByRole('button',{name:'‹ 返回',exact:true}).click();await page.locator('.item').filter({hasText:'Fake login'}).click();
  // Master password unlock using cache while offline.
  await page.getByRole('button',{name:'‹ 返回',exact:true}).click();await page.getByRole('button',{name:'鎖定',exact:true}).click();
  await context.setOffline(true);await page.getByLabel('密碼庫 ID').fill(id);await page.getByLabel('主密碼').fill('fake browser integration passphrase');
- await page.getByRole('button',{name:'解鎖',exact:true}).last().click();await page.getByRole('button',{name:/Fake login/}).waitFor({timeout:30000});
+ await page.getByRole('button',{name:'解鎖',exact:true}).last().click();await page.locator('.item').filter({hasText:'Fake login'}).waitFor({timeout:30000});
  assert(await page.getByText('離線模式',{exact:true}).isVisible());
- await page.getByRole('button',{name:/Fake login/}).click();
+ await page.locator('.item').filter({hasText:'Fake login'}).click();
  await page.getByRole('button',{name:'編輯項目',exact:true}).click();
  await page.getByLabel('標題').fill('Fake login offline edit');await page.getByRole('button',{name:'儲存並同步'}).click();
  await page.getByRole('heading',{name:'Fake login offline edit',exact:true}).waitFor();
@@ -72,11 +88,11 @@ try{
   await page.getByRole('button',{name:'鎖定',exact:true}).click();
   await page.getByRole('button',{name:'通行金鑰',exact:true}).click();await page.getByLabel('密碼庫 ID').fill(id);
   await page.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
-  await page.getByRole('button',{name:/Fake login/}).waitFor({timeout:20000});
+  await page.locator('.item').filter({hasText:'Fake login'}).waitFor({timeout:20000});
   console.log('PASS: virtual authenticator registration, PRF wrapping, server-verified assertion and unlock');
  }
  // Mock the Android plugin boundary; no biometric hardware or actual passwords used.
- const mobile=await browser.newContext({viewport:{width:390,height:844}});
+ const mobile=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
  await mobile.addInitScript(()=>{
   let background=false,listener,saved,mode='import';
   Object.defineProperty(document,'hidden',{get:()=>background,configurable:true});
@@ -103,6 +119,16 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  });
  const mp=await mobile.newPage();mp.on('pageerror',e=>errors.push(e.message));
  await mp.goto(base);await mp.getByLabel('密碼庫 ID').fill(id);await mp.getByLabel('主密碼',{exact:true}).fill('fake browser integration passphrase');await mp.getByRole('button',{name:'解鎖',exact:true}).last().click();
+ await mp.locator('.drag-handle').first().waitFor();
+ assert.deepEqual(await order(mp),['Second synthetic entry','Fake login offline edit']);
+ const touch=await mobile.newCDPSession(mp),h=await mp.locator('.drag-handle').first().boundingBox(),t=await mp.locator('.sortable-row').last().boundingBox();
+ const x=h.x+h.width/2,y=h.y+h.height/2,end=t.y+t.height-2;
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+ for(let n=1;n<=12;n++){await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+(end-y)*n/12}]});await mp.waitForTimeout(20)}
+ await mp.waitForTimeout(180);await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await mp.waitForFunction(()=>document.querySelector('.sort-list .itemtxt strong')?.textContent==='Fake login offline edit');
+ await mp.getByText('已同步',{exact:true}).first().waitFor();
+ assert.deepEqual(await order(mp),['Fake login offline edit','Second synthetic entry']);
  await mp.getByRole('button',{name:'設定',exact:true}).click();
  await mp.getByLabel('外觀主題',{exact:true}).selectOption('dark');assert.equal(await mp.locator('html').getAttribute('data-theme'),'dark');
  if(process.env.THEME_SCREENSHOTS)await mp.screenshot({path:process.env.THEME_SCREENSHOTS+'/dark-mobile-settings.png'});
@@ -113,7 +139,7 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  await mp.getByRole('button',{name:'‹ 返回',exact:true}).click();await mp.getByRole('button',{name:'鎖定',exact:true}).click();await mp.getByRole('button',{name:'指紋解鎖',exact:true}).click();await mp.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
  await mp.getByRole('button',{name:'設定',exact:true}).click();
  await mp.evaluate(()=>mockMode('cancel'));await mp.getByRole('button',{name:/還原備份／匯入舊版/}).click();await mp.getByRole('button',{name:/指紋設定/}).waitFor();
- await mp.evaluate(()=>mockMode('import'));mp.once('dialog',d=>d.accept());await mp.getByRole('button',{name:/還原備份／匯入舊版/}).click();await mp.getByRole('button',{name:/Legacy test entry/}).waitFor({timeout:10000});
+ await mp.evaluate(()=>mockMode('import'));mp.once('dialog',d=>d.accept());await mp.getByRole('button',{name:/還原備份／匯入舊版/}).click();await mp.locator('.item').filter({hasText:'Legacy test entry'}).waitFor({timeout:10000});
  await mp.getByText('已同步',{exact:true}).first().waitFor();
  assert(!(await mp.locator('body').innerText()).includes('FAKE_LEGACY_ONLY'));
  await mp.evaluate(()=>mockBackground());await mp.getByRole('heading',{name:'解鎖密碼庫'}).waitFor();await mobile.close();
@@ -126,10 +152,11 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  await page.getByRole('button',{name:'儲存變更',exact:true}).click();
  await page.getByRole('heading',{name:'解鎖密碼庫'}).waitFor();
  await page.getByLabel('主密碼',{exact:true}).fill('fake modified browser passphrase');await page.getByRole('button',{name:'解鎖',exact:true}).last().click();
- await page.getByRole('button',{name:/Legacy test entry/}).waitFor();
+ await page.locator('.item').filter({hasText:'Legacy test entry'}).waitFor();
  console.log('PASS: settings master password change and new login preserve synced data');
  assert.deepEqual(errors,[]);
  const raw=await page.evaluate(()=>JSON.stringify(localStorage));assert(!raw.includes('FAKE_BROWSER_SECRET'));
+ console.log('PASS: actual SortableJS mouse and touch reorder, synchronized across clients, filtered list protected');
  console.log('PASS: theme persistence, system preference and mobile settings');
  console.log('PASS: templates, guarded format switching and flexible fields');
  console.log('PASS: Chromium desktop/mobile UI, encrypted setup and save, masked secret, offline master unlock, resync');
