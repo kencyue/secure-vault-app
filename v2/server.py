@@ -1,5 +1,5 @@
 """Single-tenant encrypted blob store. Development only; bind loopback."""
-import argparse, base64, hashlib, hmac, json, os, re, secrets, sqlite3, uuid
+import argparse, base64, hashlib, hmac, json, os, re, secrets, sqlite3, uuid, sys, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -65,12 +65,23 @@ class Store:
 
 class Handler(BaseHTTPRequestHandler):
     store=None
+    passkeys=None
+    rate_lock=threading.Lock()
+    rates={}
+    def rate(self):
+        now=time.monotonic()
+        with self.rate_lock:
+            if len(self.rates)>1000:self.rates.clear()
+            recent=[t for t in self.rates.get(self.client_address[0],[]) if now-t<60]
+            if len(recent)>=100:return False
+            self.rates[self.client_address[0]]=recent+[now]
+        return True
     web=Path(__file__).parent/'web'
     def log_message(self,*args): pass # never log URLs or credentials
     def reply(self,code,body,ctype='application/json'):
         raw=canon(body).encode() if ctype=='application/json' else body
         self.send_response(code);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)))
-        self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");self.end_headers();self.wfile.write(raw)
+        self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");self.end_headers();self.wfile.write(raw)
     def auth(self):
         s=self.headers.get('Authorization','');return s[7:] if s.startswith('Bearer ') else ''
     def body(self):
@@ -82,11 +93,25 @@ class Handler(BaseHTTPRequestHandler):
         path=self.path.split('?')[0]; method=self.command
         try:
             if method=='GET' and path=='/health': return self.reply(200,{'status':'development'})
-            if method=='GET' and path in ('/','/index.html','/style.css','/app.mjs','/crypto.mjs','/model.mjs','/argon2.umd.min.js'):
+            if method=='GET' and path in ('/','/index.html','/style.css','/app.mjs','/crypto.mjs','/model.mjs','/argon2.umd.min.js','/passkey.mjs','/cache.mjs','/native.mjs','/native-config.mjs','/sw.js','/manifest.json'):
                 name='index.html' if path=='/' else path[1:]; f=self.web/name
                 if not f.is_file():return self.reply(404,{'error':'not found'})
-                mime={'html':'text/html; charset=utf-8','css':'text/css','mjs':'text/javascript','js':'text/javascript'}[name.split('.')[-1]]
+                mime={'html':'text/html; charset=utf-8','css':'text/css','mjs':'text/javascript','js':'text/javascript','json':'application/manifest+json'}[name.split('.')[-1]]
                 return self.reply(200,f.read_bytes(),mime)
+            if path.startswith('/api/') and not self.rate():return self.reply(429,{'error':'rate limit'})
+            pm=re.fullmatch(r'/api/passkey/([0-9a-f-]+)/(register-begin|register-finish|enroll-begin|enroll-finish|login-begin|login-finish|list|revoke)',path)
+            if pm and UUID.fullmatch(pm[1]):
+                if not self.passkeys:return self.reply(503,{'error':'passkey not configured'})
+                if method!='POST':return self.reply(405,{'error':'method'})
+                id,action=pm.groups();auth=self.auth();b=self.body();pk=self.passkeys
+                if action=='register-begin':result=pk.register_begin(id,auth)
+                elif action=='register-finish':result=pk.register_finish(id,auth,b)
+                elif action=='list':result=pk.list(id,auth)
+                elif action=='revoke':result=pk.revoke(id,auth,b)
+                else:
+                    mode,phase=action.split('-')
+                    result=pk.auth_begin(id,mode,auth,b) if phase=='begin' else pk.auth_finish(id,mode,auth,b)
+                return self.reply(200,result)
             if method=='POST' and path=='/api/setup':
                 b=self.body();self.store.setup(self.auth(),b['envelope'],b['sync'],b['payload']);return self.reply(201,{'revision':1})
             m=re.fullmatch(r'/api/(envelope|vault)/([0-9a-f-]+)',path)
@@ -104,6 +129,12 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     os.umask(0o077)
-    p=argparse.ArgumentParser();p.add_argument('--db',required=True);p.add_argument('--provision',action='store_true');p.add_argument('--port',type=int,default=8765);a=p.parse_args();s=Store(a.db)
+    p=argparse.ArgumentParser();p.add_argument('--db',required=True);p.add_argument('--provision',action='store_true');p.add_argument('--port',type=int,default=8765);p.add_argument('--origin');a=p.parse_args();s=Store(a.db)
     if a.provision:print(s.provision())
-    else:Handler.store=s;ThreadingHTTPServer(('127.0.0.1',a.port),Handler).serve_forever()
+    else:
+        Handler.store=s
+        if a.origin:
+            sys.modules['server']=sys.modules[__name__]
+            from passkeys import Passkeys
+            Handler.passkeys=Passkeys(s,a.origin)
+        ThreadingHTTPServer(('127.0.0.1',a.port),Handler).serve_forever()

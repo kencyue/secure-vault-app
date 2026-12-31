@@ -3,3 +3,4 @@ __pycache__/
 *.sqlite-*
 web/argon2.umd.min.js
 web/hash-wasm.LICENSE
+.venv/
