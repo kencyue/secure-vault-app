@@ -70,3 +70,6 @@ Staging APK on POCO successfully compiled with Android SDK 34, Gradle 8.7 and AG
 
 ### 2.1.1 Flexible item formats
 New items start as a single custom field. The format selector offers login, single password/PIN, Wi-Fi, secure notes, API key and card/member information; every label and visibility option remains editable. Templates are UI conveniences, not a new storage schema. Existing records retain their fields and ordering. Switching a populated unsaved template asks for confirmation. Hidden multiline values stay masked until explicitly revealed.
+
+### 2.1.2 Appearance and branding
+The launcher and in-app brand use Secure Vault, with no test/development suffix in the display name. The isolated test package ID and signing key remain unchanged; this is not a formal security release. Light, dark and follow-system themes are selectable on the login and Settings screens, saved locally per device, and respond to system theme changes. Authentication, encrypted record format and backend configuration are unchanged.

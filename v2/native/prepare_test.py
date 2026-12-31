@@ -11,9 +11,9 @@ for n in ('package.json','package-lock.json','capacitor.config.json'):
 shutil.copytree(src/'android',dest/'android',ignore=shutil.ignore_patterns('.gradle','build','local.properties','.idea'))
 shutil.copytree(src/'v2/web',dest/'www')
 (dest/'www/native-config.mjs').write_text('export const ORIGIN='+json.dumps(a.origin)+';\nexport const GATEWAY_USER='+json.dumps(a.gateway_user)+';\n')
-cfg=dest/'capacitor.config.json';c=json.loads(cfg.read_text());c['appName']='Secure Vault 測試版';c['loggingBehavior']='none';cfg.write_text(json.dumps(c,ensure_ascii=False))
+cfg=dest/'capacitor.config.json';c=json.loads(cfg.read_text());c['appName']='Secure Vault';c['loggingBehavior']='none';cfg.write_text(json.dumps(c,ensure_ascii=False))
 app=dest/'android/app'
-gradle=app/'build.gradle';s=gradle.read_text().replace('versionCode 1','versionCode 5').replace('versionName "1.0"','versionName "2.1.1-dev"').replace('debug {','debug {\n            applicationIdSuffix ".v2test"')
+gradle=app/'build.gradle';s=gradle.read_text().replace('versionCode 1','versionCode 6').replace('versionName "1.0"','versionName "2.1.2"').replace('debug {','debug {\n            applicationIdSuffix ".v2test"')
 # test suffix on both debug/release, no package replacement on devices
 s=s.replace('applicationId "com.jingsyuan.securevault"','applicationId "com.jingsyuan.securevault.v2test"').replace('applicationIdSuffix ".v2test"','')
 s=s.replace('dependencies {','dependencies {\n    implementation "androidx.biometric:biometric:1.1.0"',1)
@@ -32,7 +32,7 @@ public class MainActivity extends BridgeActivity {
  }
 }
 ''')
-strings=app/'src/main/res/values/strings.xml';strings.write_text(strings.read_text().replace('密碼快捷面板','Secure Vault 測試版'))
+strings=app/'src/main/res/values/strings.xml';strings.write_text(strings.read_text().replace('密碼快捷面板','Secure Vault'))
 # POCO AAPT2 supports API 34. Keep original compile/target API, bump AGP for JDK 21.
 v=dest/'android/variables.gradle';v.write_text(v.read_text().replace('minSdkVersion = 22','minSdkVersion = 24'))
 g=dest/'android/build.gradle';g.write_text(g.read_text().replace('com.android.tools.build:gradle:8.2.1','com.android.tools.build:gradle:8.6.1'))

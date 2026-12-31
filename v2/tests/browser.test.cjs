@@ -11,7 +11,18 @@ try{
  for(let i=0;i<50;i++){try{if((await fetch(base+'/health')).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||undefined,args:['--no-sandbox','--disable-dev-shm-usage']});
  const context=await browser.newContext({viewport:{width:1280,height:800}}),page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base);await page.getByRole('button',{name:'初始化',exact:true}).click();
+ await page.goto(base);
+ await page.getByLabel('外觀主題',{exact:true}).selectOption('light');
+ assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+ if(process.env.THEME_SCREENSHOTS)await page.screenshot({path:process.env.THEME_SCREENSHOTS+'/light-login.png'});
+ await page.getByLabel('外觀主題',{exact:true}).selectOption('dark');
+ assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+ if(process.env.THEME_SCREENSHOTS)await page.screenshot({path:process.env.THEME_SCREENSHOTS+'/dark-login.png'});
+ await page.reload();assert.equal(await page.getByLabel('外觀主題',{exact:true}).inputValue(),'dark');
+ await page.getByLabel('外觀主題',{exact:true}).selectOption('system');
+ await page.emulateMedia({colorScheme:'dark'});await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+ await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+ await page.getByRole('button',{name:'初始化',exact:true}).click();
  await page.getByLabel('初始化權杖').fill(token);await page.getByLabel('主密碼').fill('fake browser integration passphrase');await page.getByRole('button',{name:'建立',exact:true}).click();
  await page.getByRole('button',{name:'已離線保存，進入密碼庫'}).click({timeout:30000});
  const id=await page.evaluate(()=>localStorage.getItem('vault-id'));
@@ -93,6 +104,11 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  const mp=await mobile.newPage();mp.on('pageerror',e=>errors.push(e.message));
  await mp.goto(base);await mp.getByLabel('密碼庫 ID').fill(id);await mp.getByLabel('主密碼',{exact:true}).fill('fake browser integration passphrase');await mp.getByRole('button',{name:'解鎖',exact:true}).last().click();
  await mp.getByRole('button',{name:'設定',exact:true}).click();
+ await mp.getByLabel('外觀主題',{exact:true}).selectOption('dark');assert.equal(await mp.locator('html').getAttribute('data-theme'),'dark');
+ if(process.env.THEME_SCREENSHOTS)await mp.screenshot({path:process.env.THEME_SCREENSHOTS+'/dark-mobile-settings.png'});
+ await mp.getByLabel('外觀主題',{exact:true}).selectOption('light');assert.equal(await mp.locator('html').getAttribute('data-theme'),'light');
+ if(process.env.THEME_SCREENSHOTS)await mp.screenshot({path:process.env.THEME_SCREENSHOTS+'/light-mobile-settings.png'});
+ assert(await mp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await mp.getByRole('button',{name:/指紋設定/}).click();await mp.getByText('已啟用指紋解鎖',{exact:true}).waitFor();
  await mp.getByRole('button',{name:'‹ 返回',exact:true}).click();await mp.getByRole('button',{name:'鎖定',exact:true}).click();await mp.getByRole('button',{name:'指紋解鎖',exact:true}).click();await mp.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
  await mp.getByRole('button',{name:'設定',exact:true}).click();
@@ -114,6 +130,7 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  console.log('PASS: settings master password change and new login preserve synced data');
  assert.deepEqual(errors,[]);
  const raw=await page.evaluate(()=>JSON.stringify(localStorage));assert(!raw.includes('FAKE_BROWSER_SECRET'));
+ console.log('PASS: theme persistence, system preference and mobile settings');
  console.log('PASS: templates, guarded format switching and flexible fields');
  console.log('PASS: Chromium desktop/mobile UI, encrypted setup and save, masked secret, offline master unlock, resync');
 }finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));fs.rmSync(dir,{recursive:true,force:true})}
