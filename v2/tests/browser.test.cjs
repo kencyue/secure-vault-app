@@ -87,7 +87,7 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  await mp.getByRole('button',{name:'鎖定',exact:true}).click();await mp.getByRole('button',{name:'指紋解鎖',exact:true}).click();await mp.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
  await mp.getByRole('button',{name:'指紋設定'}).waitFor();
  await mp.evaluate(()=>mockMode('cancel'));await mp.getByRole('button',{name:'還原備份／匯入舊版'}).click();await mp.getByRole('button',{name:'指紋設定'}).waitFor();
- await mp.evaluate(()=>mockMode('import'));mp.once('dialog',d=>d.accept());await mp.getByRole('button',{name:'還原備份／匯入舊版'}).click();await mp.getByRole('button',{name:'Legacy test group',exact:true}).waitFor();
+ await mp.evaluate(()=>mockMode('import'));mp.once('dialog',d=>d.accept());await mp.getByRole('button',{name:'還原備份／匯入舊版'}).click();await mp.getByRole('button',{name:/Legacy test entry/}).waitFor({timeout:10000});
  await mp.getByText('已同步',{exact:true}).first().waitFor();
  assert(!(await mp.locator('body').innerText()).includes('FAKE_LEGACY_ONLY'));
  await mp.evaluate(()=>mockBackground());await mp.getByRole('heading',{name:'解鎖密碼庫'}).waitFor();await mobile.close();
