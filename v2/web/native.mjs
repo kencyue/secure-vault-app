@@ -5,7 +5,7 @@ export function clearGateway(){gateway=''}
 export const vaultKey=()=>globalThis.Capacitor?.Plugins?.VaultKey;
 export async function nativeAvailable(id){if(!native||!vaultKey())return {available:false,enrolled:false};return vaultKey().available({id})}
 export async function nativeProtect(id,bundle){if(!vaultKey())throw Error('未安裝生物辨識插件');return vaultKey().protect({id,bundle:JSON.stringify({...bundle,gateway})})}
-export async function nativeUnlock(id){if(!vaultKey())throw Error('未安裝生物辨識插件');const r=await vaultKey().unlock({id});const b=JSON.parse(r.bundle);if(typeof b.dek!=='string'||typeof b.sync!=='string')throw Error('金鑰格式錯誤');setGateway(b.gateway);return {dek:b.dek,sync:b.sync}}
+export async function nativeUnlock(id){if(!vaultKey())throw Error('未安裝生物辨識插件');const r=await vaultKey().unlock({id});const b=JSON.parse(r.bundle);if(typeof b.dek!=='string'||typeof b.sync!=='string')throw Error('金鑰格式錯誤');return {dek:b.dek,sync:b.sync,gateway:b.gateway}}
 export async function nativeForget(id){if(!vaultKey())throw Error('未安裝生物辨識插件');return vaultKey().forget({id})}
 export async function nativeRequest(path,method,body,headers){
   // Build-time fixed origin only; no user-entered remote destination for secrets.
@@ -18,3 +18,5 @@ export async function nativeRequest(path,method,body,headers){
   if(r.status<200||r.status>=300){const e=Error('操作失敗 ('+r.status+')');e.status=r.status;throw e;}
   return typeof r.data==='string'?JSON.parse(r.data):r.data;
 }
+
+export async function nativePickJson(){if(!vaultKey())throw Error('新版檔案選擇插件未安裝');const r=await vaultKey().pickJson();return r.cancelled?null:r.text;}

@@ -54,6 +54,44 @@ try{
   await page.getByRole('button',{name:/Fake login/}).waitFor({timeout:20000});
   console.log('PASS: virtual authenticator registration, PRF wrapping, server-verified assertion and unlock');
  }
+ // Mock the Android plugin boundary; no biometric hardware or actual passwords used.
+ const mobile=await browser.newContext({viewport:{width:390,height:844}});
+ await mobile.addInitScript(()=>{
+  let background=false,listener,saved,mode='import';
+  Object.defineProperty(document,'hidden',{get:()=>background,configurable:true});
+  function state(active){background=!active;document.dispatchEvent(new Event('visibilitychange'));listener?.({isActive:active})}
+  async function system(value){state(false);await new Promise(r=>setTimeout(r,120));state(true);return value}
+  window.mockBackground=()=>state(false);window.mockMode=x=>mode=x;
+  window.Capacitor={isNativePlatform:()=>true,Plugins:{
+   App:{addListener:(n,cb)=>{listener=cb}},
+   VaultKey:{available:async()=>({available:true,enrolled:!!saved}),
+    protect:async({bundle})=>{await system(null);saved=bundle;return {protected:true}},
+    unlock:async()=>system({bundle:saved}),
+    forget:async()=>{saved=null},
+    pickJson:async()=>system(mode==='cancel'?{cancelled:true}:{text:JSON.stringify({version:1,groups:[{name:'Legacy test group',items:[{title:'Legacy test entry',fields:[{label:'Password',value:'FAKE_LEGACY_ONLY',hidden:true}]}]}]})})},
+   CapacitorHttp:{request:async()=>({status:500,data:{}})}
+  }};
+ });
+ // Replace the native adapter at the module boundary; keep actual API/crypto implementation.
+ await mobile.route('**/native.mjs',async route=>{
+  const original=fs.readFileSync('web/native.mjs','utf8');
+  const patched=original.slice(0,original.indexOf('export async function nativeRequest'))+
+    `export async function nativeRequest(path,method,body,headers){const r=await fetch(path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e}return r.json()}
+export async function nativePickJson(){const r=await vaultKey().pickJson();return r.cancelled?null:r.text;}`;
+  await route.fulfill({contentType:'text/javascript',body:patched});
+ });
+ const mp=await mobile.newPage();mp.on('pageerror',e=>errors.push(e.message));
+ await mp.goto(base);await mp.getByLabel('密碼庫 ID').fill(id);await mp.getByLabel('主密碼',{exact:true}).fill('fake browser integration passphrase');await mp.getByRole('button',{name:'解鎖',exact:true}).last().click();
+ await mp.getByRole('button',{name:'指紋設定'}).waitFor();
+ await mp.getByRole('button',{name:'指紋設定'}).click();await mp.getByText('已啟用指紋解鎖',{exact:true}).waitFor();
+ await mp.getByRole('button',{name:'鎖定',exact:true}).click();await mp.getByRole('button',{name:'指紋解鎖',exact:true}).click();await mp.locator('form').getByRole('button',{name:'解鎖',exact:true}).click();
+ await mp.getByRole('button',{name:'指紋設定'}).waitFor();
+ await mp.evaluate(()=>mockMode('cancel'));await mp.getByRole('button',{name:'還原備份／匯入舊版'}).click();await mp.getByRole('button',{name:'指紋設定'}).waitFor();
+ await mp.evaluate(()=>mockMode('import'));mp.once('dialog',d=>d.accept());await mp.getByRole('button',{name:'還原備份／匯入舊版'}).click();await mp.getByRole('button',{name:'Legacy test group',exact:true}).waitFor();
+ await mp.getByText('已同步',{exact:true}).first().waitFor();
+ assert(!(await mp.locator('body').innerText()).includes('FAKE_LEGACY_ONLY'));
+ await mp.evaluate(()=>mockBackground());await mp.getByRole('heading',{name:'解鎖密碼庫'}).waitFor();await mobile.close();
+ console.log('PASS: simulated native picker cancel and legacy merge, biometric enrollment/unlock, normal background lock');
  assert.deepEqual(errors,[]);
  const raw=await page.evaluate(()=>JSON.stringify(localStorage));assert(!raw.includes('FAKE_BROWSER_SECRET'));
  console.log('PASS: Chromium desktop/mobile UI, encrypted setup and save, masked secret, offline master unlock, resync');

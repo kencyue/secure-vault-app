@@ -56,3 +56,8 @@ Staging APK on POCO successfully compiled with Android SDK 34, Gradle 8.7 and AG
 ## 公網 HTTPS 測試入口（不需要 VPN）
 測試站固定 origin 為 `https://vault.kencyue.duckdns.org`，使用獨立 TLS 憑證及 Nginx 全站 Basic authentication、IP 限流、loopback-only Python backend。HTTPS gateway 密碼與 vault 主密碼完全分離；gateway 密碼不得放進 Git 或 APK。原生測試 APK 建置時指定 origin 及 gateway 使用者名稱，例如 `bash v2/native/build_test.sh /path/to/new-test-build https://vault.kencyue.duckdns.org ken`。主密碼解鎖時輸入 gateway 密碼；啟用原生生物辨識後以 Keystore 加密保存。瀏覽器使用 HTTP 登入提示，API vault token 以 X-Vault-Authorization 傳遞以避免衝突。反向代理剝除 Authorization，不得將 gateway 憑證轉送至應用程式。
 新 origin 需要重新註冊通行金鑰；舊 origin 的憑證不可跨站解鎖。測試站只允許虛構測試資料；仍須完成正式簽章、實機生物辨識、部署安全審查及備份演練才可遷移真實帳密。
+
+### Android 2.0.1 test fix
+- Android native backup selection uses ACTION_OPEN_DOCUMENT; read limit 4 MiB, no persistent URI grants. Both v1 JSON and v2 encrypted backup supported from the same menu; v1 always merges with confirmation. No automatic import.
+- System picker and strong-biometric prompts may temporarily obscure the app; vault UI is hidden while a bounded system operation is pending. Ordinary background transitions still lock. Stale results after locking or timeout are discarded.
+- Keystore GCM AAD is supplied after successful CryptoObject authentication, retaining the same AAD and key format. Actual enrolled fingerprint confirmation requires a real device/user.

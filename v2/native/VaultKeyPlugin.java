@@ -1,6 +1,13 @@
 package com.jingsyuan.securevault;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
@@ -55,6 +62,39 @@ public class VaultKeyPlugin extends Plugin {
         try{String v=id(call);enrolled=existing(v)!=null&&prefs().contains(v);}catch(Exception ignored){}
         out.put("enrolled",enrolled);call.resolve(out);
     }
+    @PluginMethod public void pickJson(PluginCall call){
+        if(!inUse.compareAndSet(false,true)){call.reject("已有系統操作進行中");return;}
+        getActivity().runOnUiThread(()->{
+            try{
+                Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*"); // Some Android providers label JSON as octet-stream.
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivityForResult(call,intent,"pickedJson");
+            }catch(Exception e){inUse.set(false);call.reject("無法開啟檔案選擇器");}
+        });
+    }
+    @ActivityCallback private void pickedJson(PluginCall call, ActivityResult result){
+        if(call==null){inUse.set(false);return;}
+        if(result.getResultCode()!=Activity.RESULT_OK||result.getData()==null){
+            inUse.set(false);JSObject out=new JSObject();out.put("cancelled",true);call.resolve(out);return;
+        }
+        Uri uri=result.getData().getData();
+        if(uri==null||!"content".equals(uri.getScheme())){inUse.set(false);call.reject("無效檔案來源");return;}
+        new Thread(()->{
+            try(InputStream input=getContext().getContentResolver().openInputStream(uri);
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+                if(input==null)throw new IllegalStateException();
+                byte[] buffer=new byte[8192];int n,total=0;
+                while((n=input.read(buffer))!=-1){
+                    total+=n;if(total>4*1024*1024)throw new IllegalArgumentException();
+                    bytes.write(buffer,0,n);
+                }
+                JSObject out=new JSObject();out.put("text",new String(bytes.toByteArray(),StandardCharsets.UTF_8));call.resolve(out);
+            }catch(Exception e){call.reject("無法讀取備份或檔案超過 4 MB");}
+            finally{inUse.set(false);}
+        },"vault-json-picker").start();
+    }
     @PluginMethod public void protect(PluginCall call){start(call,true);}
     @PluginMethod public void unlock(PluginCall call){start(call,false);}
     private void start(PluginCall call,boolean encrypt){
@@ -76,17 +116,17 @@ public class VaultKeyPlugin extends Plugin {
                     input=Base64.decode(ct,Base64.NO_WRAP);
                     cipher.init(Cipher.DECRYPT_MODE,k,new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));
                 }
-                cipher.updateAAD(("SecureVault/v2/native/"+v).getBytes(StandardCharsets.UTF_8));
                 final byte[] bytes=input;
                 BiometricPrompt prompt=new BiometricPrompt(getActivity(),ContextCompat.getMainExecutor(getContext()),new BiometricPrompt.AuthenticationCallback(){
                     @Override public void onAuthenticationError(int code,@NonNull CharSequence message){
-                        Arrays.fill(bytes,(byte)0);inUse.set(false);call.reject("Biometric verification cancelled or unavailable");
+                        Arrays.fill(bytes,(byte)0);inUse.set(false);call.reject("指紋驗證取消或無法使用（系統代碼 "+code+"）");
                     }
                     @Override public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result){
                         byte[] output=null;
                         try{
                             if(result.getCryptoObject()==null||result.getCryptoObject().getCipher()==null)throw new IllegalStateException();
                             Cipher verified=result.getCryptoObject().getCipher();
+                            verified.updateAAD(("SecureVault/v2/native/"+v).getBytes(StandardCharsets.UTF_8));
                             output=verified.doFinal(bytes);
                             JSObject out=new JSObject();
                             if(encrypt){
@@ -96,7 +136,7 @@ public class VaultKeyPlugin extends Plugin {
                                 out.put("protected",true);
                             }else out.put("bundle",new String(output,StandardCharsets.UTF_8));
                             call.resolve(out);
-                        }catch(Exception e){call.reject("Unable to unlock; use master password");}
+                        }catch(Exception e){call.reject("金鑰驗證失敗，請使用主密碼");}
                         finally{Arrays.fill(bytes,(byte)0);if(output!=null)Arrays.fill(output,(byte)0);inUse.set(false);}
                     }
                 });
@@ -106,7 +146,7 @@ public class VaultKeyPlugin extends Plugin {
                     .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                     .setNegativeButtonText("取消").build();
                 prompt.authenticate(info,new BiometricPrompt.CryptoObject(cipher));
-            }catch(Exception e){if(input!=null)Arrays.fill(input,(byte)0);inUse.set(false);call.reject("Biometric key unavailable; use master password");}
+            }catch(Exception e){if(input!=null)Arrays.fill(input,(byte)0);inUse.set(false);call.reject("無法使用生物辨識金鑰（"+e.getClass().getSimpleName()+"），請使用主密碼");}
         });
     }
     @PluginMethod public void forget(PluginCall call){
