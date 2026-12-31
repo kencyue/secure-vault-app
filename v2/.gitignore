@@ -1,0 +1,5 @@
+__pycache__/
+*.sqlite
+*.sqlite-*
+web/argon2.umd.min.js
+web/hash-wasm.LICENSE

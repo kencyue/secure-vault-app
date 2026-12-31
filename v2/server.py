@@ -1,0 +1,109 @@
+"""Single-tenant encrypted blob store. Development only; bind loopback."""
+import argparse, base64, hashlib, hmac, json, os, re, secrets, sqlite3, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+MAX=8*1024*1024
+UUID=re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+class Conflict(Exception): pass
+class Denied(Exception): pass
+
+def digest(v):
+    if not isinstance(v,str) or len(v)>256: raise Denied()
+    return hashlib.sha256(v.encode()).hexdigest()
+
+def valid_box(b):
+    if not isinstance(b,dict) or set(b)!={'v','iv','ct'} or b['v']!=2: raise ValueError('envelope')
+    if len(base64.b64decode(b['iv'],validate=True))!=12 or len(base64.b64decode(b['ct'],validate=True))<16: raise ValueError('envelope')
+
+def canon(v): return json.dumps(v,separators=(',',':'),ensure_ascii=True)
+
+class Store:
+    def __init__(self,path):
+        self.path=path
+        with self.db() as d:
+            d.executescript('CREATE TABLE IF NOT EXISTS setup (id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL); CREATE TABLE IF NOT EXISTS vault (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT UNIQUE NOT NULL, auth TEXT NOT NULL, envelope TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL);')
+    def db(self): return sqlite3.connect(self.path,timeout=10)
+    def provision(self):
+        token=secrets.token_urlsafe(32)
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            if d.execute('SELECT 1 FROM vault').fetchone(): raise Conflict()
+            d.execute('INSERT OR REPLACE INTO setup VALUES(1,?)',(digest(token),))
+        return token
+    def setup(self,token,env,sync,box):
+        if set(env)!={'v','id','salt','master','recovery'} or env['v']!=2 or not UUID.fullmatch(env['id']): raise ValueError('schema')
+        if len(base64.b64decode(env['salt'],validate=True))!=16 or len(base64.b64decode(sync,validate=True))!=32: raise ValueError('schema')
+        valid_box(env['master']);valid_box(env['recovery']);valid_box(box)
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            row=d.execute('SELECT token FROM setup WHERE id=1').fetchone()
+            if not row or not hmac.compare_digest(row[0],digest(token)): raise Denied()
+            if d.execute('SELECT 1 FROM vault').fetchone(): raise Conflict()
+            d.execute('INSERT INTO vault VALUES(1,?,?,?,?,?)',(env['id'],digest(sync),canon(env),1,canon(box)))
+            d.execute('DELETE FROM setup')
+    def envelope(self,id):
+        with self.db() as d:
+            row=d.execute('SELECT envelope FROM vault WHERE id=?',(id,)).fetchone()
+            if not row: raise Denied()
+            return json.loads(row[0])
+    def get(self,id,token):
+        with self.db() as d:
+            row=d.execute('SELECT auth,revision,payload FROM vault WHERE id=?',(id,)).fetchone()
+            if not row or not hmac.compare_digest(row[0],digest(token)): raise Denied()
+            return {'revision':row[1],'payload':json.loads(row[2])}
+    def put(self,id,token,revision,box):
+        if type(revision)!=int or not 1<=revision<2**53-1: raise ValueError('revision')
+        valid_box(box)
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            row=d.execute('SELECT auth,revision FROM vault WHERE id=?',(id,)).fetchone()
+            if not row or not hmac.compare_digest(row[0],digest(token)): raise Denied()
+            if row[1]!=revision: raise Conflict()
+            d.execute('UPDATE vault SET revision=?,payload=? WHERE id=?',(revision+1,canon(box),id))
+            return {'revision':revision+1}
+
+class Handler(BaseHTTPRequestHandler):
+    store=None
+    web=Path(__file__).parent/'web'
+    def log_message(self,*args): pass # never log URLs or credentials
+    def reply(self,code,body,ctype='application/json'):
+        raw=canon(body).encode() if ctype=='application/json' else body
+        self.send_response(code);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)))
+        self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");self.end_headers();self.wfile.write(raw)
+    def auth(self):
+        s=self.headers.get('Authorization','');return s[7:] if s.startswith('Bearer ') else ''
+    def body(self):
+        if self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError('content type')
+        n=int(self.headers.get('Content-Length',0));
+        if not 0<n<=MAX: raise ValueError('size')
+        return json.loads(self.rfile.read(n))
+    def dispatch(self):
+        path=self.path.split('?')[0]; method=self.command
+        try:
+            if method=='GET' and path=='/health': return self.reply(200,{'status':'development'})
+            if method=='GET' and path in ('/','/index.html','/style.css','/app.mjs','/crypto.mjs','/model.mjs','/argon2.umd.min.js'):
+                name='index.html' if path=='/' else path[1:]; f=self.web/name
+                if not f.is_file():return self.reply(404,{'error':'not found'})
+                mime={'html':'text/html; charset=utf-8','css':'text/css','mjs':'text/javascript','js':'text/javascript'}[name.split('.')[-1]]
+                return self.reply(200,f.read_bytes(),mime)
+            if method=='POST' and path=='/api/setup':
+                b=self.body();self.store.setup(self.auth(),b['envelope'],b['sync'],b['payload']);return self.reply(201,{'revision':1})
+            m=re.fullmatch(r'/api/(envelope|vault)/([0-9a-f-]+)',path)
+            if not m or not UUID.fullmatch(m[2]):return self.reply(404,{'error':'not found'})
+            if method=='GET' and m[1]=='envelope':return self.reply(200,self.store.envelope(m[2]))
+            if method=='GET' and m[1]=='vault':return self.reply(200,self.store.get(m[2],self.auth()))
+            if method=='PUT' and m[1]=='vault':
+                b=self.body();return self.reply(200,self.store.put(m[2],self.auth(),b['revision'],b['payload']))
+            self.reply(405,{'error':'method'})
+        except Denied:self.reply(403,{'error':'denied'})
+        except Conflict:self.reply(409,{'error':'conflict'})
+        except (ValueError,KeyError,TypeError,AttributeError):self.reply(400,{'error':'invalid request'})
+        except Exception:self.reply(500,{'error':'internal error'})
+    do_GET=do_POST=do_PUT=dispatch
+
+if __name__=='__main__':
+    os.umask(0o077)
+    p=argparse.ArgumentParser();p.add_argument('--db',required=True);p.add_argument('--provision',action='store_true');p.add_argument('--port',type=int,default=8765);a=p.parse_args();s=Store(a.db)
+    if a.provision:print(s.provision())
+    else:Handler.store=s;ThreadingHTTPServer(('127.0.0.1',a.port),Handler).serve_forever()
