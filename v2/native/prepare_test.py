@@ -13,7 +13,7 @@ shutil.copytree(src/'v2/web',dest/'www')
 (dest/'www/native-config.mjs').write_text('export const ORIGIN='+json.dumps(a.origin)+';\nexport const GATEWAY_USER='+json.dumps(a.gateway_user)+';\n')
 cfg=dest/'capacitor.config.json';c=json.loads(cfg.read_text());c['appName']='Secure Vault 測試版';c['loggingBehavior']='none';cfg.write_text(json.dumps(c,ensure_ascii=False))
 app=dest/'android/app'
-gradle=app/'build.gradle';s=gradle.read_text().replace('versionCode 1','versionCode 4').replace('versionName "1.0"','versionName "2.1.0-dev"').replace('debug {','debug {\n            applicationIdSuffix ".v2test"')
+gradle=app/'build.gradle';s=gradle.read_text().replace('versionCode 1','versionCode 5').replace('versionName "1.0"','versionName "2.1.1-dev"').replace('debug {','debug {\n            applicationIdSuffix ".v2test"')
 # test suffix on both debug/release, no package replacement on devices
 s=s.replace('applicationId "com.jingsyuan.securevault"','applicationId "com.jingsyuan.securevault.v2test"').replace('applicationIdSuffix ".v2test"','')
 s=s.replace('dependencies {','dependencies {\n    implementation "androidx.biometric:biometric:1.1.0"',1)

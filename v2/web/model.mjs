@@ -15,3 +15,18 @@ export function generatePassword(length=24,sets=['upper','lower','digits','symbo
   for(let i=chars.length-1;i>0;i--){const j=pick(i+1);[chars[i],chars[j]]=[chars[j],chars[i]]}
   return chars.join('');
 }
+
+// Templates are only editor defaults; stored items remain arbitrary label/value/hidden fields.
+export const itemTemplates=Object.freeze([
+ {id:'custom',name:'自訂欄位',fields:[['',false]]},
+ {id:'login',name:'網站／App 帳密',fields:[['帳號',false],['密碼',true]]},
+ {id:'pin',name:'PIN／單一密碼',fields:[['密碼',true]]},
+ {id:'wifi',name:'Wi-Fi',fields:[['網路名稱（SSID）',false],['Wi-Fi 密碼',true]]},
+ {id:'note',name:'安全筆記',fields:[['筆記',true,true]]},
+ {id:'api',name:'API 金鑰',fields:[['服務名稱',false],['API 金鑰',true]]},
+ {id:'card',name:'卡片／會員資料',fields:[['卡號／會員號',true],['備註',false,true]]}
+].map(t=>Object.freeze({...t,fields:Object.freeze(t.fields.map(f=>Object.freeze(f)))})));
+export function templateFields(id){
+ const t=itemTemplates.find(t=>t.id===id);if(!t)throw Error('不支援的格式');
+ return t.fields.map(([label,hidden,multiline=false])=>({label,value:'',hidden,multiline}));
+}

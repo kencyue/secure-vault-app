@@ -18,7 +18,17 @@ try{
  // Build fake account via UI.
  page.once('dialog',d=>d.accept('Mock group'));
  await page.getByRole('button',{name:'＋ 新增分類',exact:true}).click();await page.getByRole('button',{name:'Mock group',exact:true}).waitFor();
- await page.getByRole('button',{name:'＋ 新增',exact:true}).click();await page.getByLabel('標題').fill('Fake login');
+ await page.getByRole('button',{name:'＋ 新增',exact:true}).click();
+ assert.equal(await page.getByLabel('欄位名稱').count(),1);
+ await page.getByLabel('格式',{exact:true}).selectOption('pin');assert.equal(await page.getByLabel('欄位名稱').count(),1);
+ assert.equal(await page.getByLabel('欄位名稱').inputValue(),'密碼');
+ await page.getByLabel('格式',{exact:true}).selectOption('wifi');assert.equal(await page.getByLabel('欄位名稱').count(),2);
+ await page.getByLabel('格式',{exact:true}).selectOption('note');assert.equal(await page.locator('textarea').count(),1);
+ await page.getByLabel('內容',{exact:true}).fill('Synthetic multiline note');
+ page.once('dialog',d=>d.dismiss());await page.getByLabel('格式',{exact:true}).selectOption('login');
+ assert.equal(await page.getByLabel('格式',{exact:true}).inputValue(),'note');
+ assert.equal(await page.getByLabel('內容',{exact:true}).inputValue(),'Synthetic multiline note');
+ page.once('dialog',d=>d.accept());await page.getByLabel('格式',{exact:true}).selectOption('login');if(process.env.EDITOR_SCREENSHOT){await page.screenshot({path:process.env.EDITOR_SCREENSHOT});}await page.getByLabel('標題').fill('Fake login');
  await page.getByLabel('內容',{exact:true}).nth(0).fill('test@example.invalid');await page.getByLabel('內容',{exact:true}).nth(1).fill('FAKE_BROWSER_SECRET');
  await page.getByRole('button',{name:'儲存並同步'}).click();await page.getByRole('heading',{name:'Fake login',exact:true}).waitFor();
  await page.getByText('已同步',{exact:true}).first().waitFor();
@@ -104,6 +114,7 @@ export async function nativePickJson(){const r=await vaultKey().pickJson();retur
  console.log('PASS: settings master password change and new login preserve synced data');
  assert.deepEqual(errors,[]);
  const raw=await page.evaluate(()=>JSON.stringify(localStorage));assert(!raw.includes('FAKE_BROWSER_SECRET'));
+ console.log('PASS: templates, guarded format switching and flexible fields');
  console.log('PASS: Chromium desktop/mobile UI, encrypted setup and save, masked secret, offline master unlock, resync');
 }finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1})

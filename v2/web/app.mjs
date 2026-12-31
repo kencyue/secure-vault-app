@@ -1,5 +1,5 @@
 import {initialize,unlock,recover,encryptVault,decryptVault,changeMaster} from './crypto.mjs';
-import {importLegacy,emptyVault,generatePassword} from './model.mjs';
+import {importLegacy,emptyVault,generatePassword,itemTemplates,templateFields} from './model.mjs';
 import {enrollPasskey,unlockPasskey,listPasskeys,revokePasskey} from './passkey.mjs';
 import {readCache,storeCache,dropCache,queueDraft,cachedData,backupObject,restoreBackup} from './cache.mjs';
 import {native,nativeAvailable,nativeProtect,nativeUnlock,nativeForget,nativeRequest,setGateway,clearGateway,nativePickJson} from './native.mjs';
@@ -177,6 +177,76 @@ function settings(){
 }
 function current(){for(const g of data.groups){const i=g.items.find(i=>i.id===selected);if(i)return{g,i}}return{}}
 function render(){if(!bundle)return;root.replaceChildren();const layout=el('div',undefined,'layout'+(selected?' selected':''));const side=el('aside',undefined,'sidebar');side.append(brand());const nav=(title,id)=>button(title,()=>{filter=id;selected=undefined;query='';render()},'nav '+(filter===id?'active':''));side.append(el('p','密碼庫','sidehead'),nav('所有項目','all'),nav('我的收藏','fav'),el('p','分類','sidehead'));for(const g of data.groups)side.append(nav(g.name,g.id));side.append(button('＋ 新增分類',()=>{const name=prompt('分類名稱');if(name?.trim()){let n=structuredClone(data);n.groups.push({id:crypto.randomUUID(),name:name.trim(),items:[]});return save(n)}}),el('div',undefined,'spacer'));const tools=el('div',undefined,'toolbar');tools.append(button('同步',syncNow,'quiet'),button('鎖定',lock,'quiet'),button('設定',settings,'settingsbtn'));const state=el('small',cache?.pending?'有未同步的加密草稿':offline?'離線模式':'已同步','syncstate'+(cache?.pending||offline?' pending':''));side.append(state,tools);const listing=el('section',undefined,'listing');const top=el('div',undefined,'top');const headings=el('div',undefined,'listheading');headings.append(el('h2','密碼項目'),el('small',data.groups.reduce((n,g)=>n+g.items.length,0)+' 個項目'));top.append(headings,button('＋ 新增',()=>edit(), 'primary'));listing.append(top);const mobile=el('select',undefined,'mobile');for(const [id,name] of [['all','所有項目'],['fav','收藏'],...data.groups.map(g=>[g.id,g.name])]){const o=el('option',name);o.value=id;mobile.append(o)}mobile.value=filter;mobile.onchange=()=>{filter=mobile.value;selected=undefined;render()};listing.append(mobile);let search=el('input',undefined,'search');search.placeholder='搜尋標題或欄位名稱';search.value=query;const list=el('div',undefined,'items');function fill(){list.replaceChildren();for(const g of data.groups)for(const i of g.items){if(filter==='fav'&&!i.favorite||filter!=='all'&&filter!=='fav'&&filter!==g.id)continue;if(query&&!([i.title,...i.fields.map(f=>f.label)].join(' ').toLowerCase().includes(query.toLowerCase())))continue;const b=button('',()=>{selected=i.id;revealed.clear();render()},'item '+(selected===i.id?'active':''));const t=el('span',undefined,'itemtxt');t.append(el('strong',i.title),el('small',g.name));b.append(el('span',i.title[0]||'•','avatar'),t);list.append(b)}if(!list.children.length)list.append(el('p','沒有符合項目','muted'))}search.oninput=()=>{query=search.value;fill()};listing.append(search,list);fill();const detail=el('section',undefined,'detail');const {g,i}=current();if(!i){const empty=el('div',undefined,'empty');empty.append(el('h2','選擇一個項目'),el('p','從左側清單選取一筆資料。'));detail.append(empty)}else{detail.append(button('‹ 返回',()=>{selected=undefined;revealed.clear();render()},'mobile'));const h=el('div',undefined,'detailhead');const t=el('div');t.append(el('h2',i.title),el('small',g.name));h.append(el('span',i.title[0]||'•','avatar'),t,button(i.favorite?'★':'☆',()=>{let n=structuredClone(data);n.groups.find(x=>x.id===g.id).items.find(x=>x.id===i.id).favorite=!i.favorite;return save(n)}));const actions=el('div',undefined,'detailactions');actions.append(button('編輯項目',()=>edit(g,i),'primary'));detail.append(h,actions);for(const f of i.fields){const field=el('div',undefined,'field'),row=el('div',undefined,'fieldrow');field.append(el('label',f.label));row.append(el('span',f.hidden&&!revealed.has(f.id)?'••••••••••':f.value,'fieldvalue'));if(f.hidden)row.append(button(revealed.has(f.id)?'隱藏':'顯示',()=>{revealed.has(f.id)?revealed.delete(f.id):revealed.add(f.id);render()}));row.append(button('複製',async()=>{await navigator.clipboard.writeText(f.value);notice('已複製')}));field.append(row);detail.append(field)}detail.append(button('刪除',()=>{if(!confirm('刪除此項目？'))return;const n=structuredClone(data);n.groups.find(x=>x.id===g.id).items=n.groups.find(x=>x.id===g.id).items.filter(x=>x.id!==i.id);selected=undefined;return save(n)},'danger'))}layout.append(side,listing,detail);root.append(layout)}
-function edit(group,item){if(!data.groups.length){notice('請先新增分類');return}const d=root.querySelector('.detail');root.querySelector('.layout').classList.add('selected');d.replaceChildren(button('‹ 取消',render),el('h2',item?'編輯項目':'新增項目'));const form=el('form',undefined,'editform');const [l,title]=input('標題','text',item?.title||'');const select=el('select');for(const g of data.groups){const o=el('option',g.name);o.value=g.id;select.append(o)}select.value=group?.id||data.groups[0].id;form.append(l,select);const fields=el('div');const edits=[];function add(f={label:'',value:'',hidden:true}){const wrap=el('div',undefined,'editor'),[ll,lab]=input('欄位名稱','text',f.label),[vl,val]=input('內容',f.hidden?'password':'text',f.value);const check=el('label','預設隱藏','check'),c=el('input');c.type='checkbox';c.checked=f.hidden;check.prepend(c);const r={wrap,lab,val,c,id:f.id||crypto.randomUUID()};edits.push(r);wrap.append(ll,vl,check,button('顯示／隱藏內容',()=>{val.type=val.type==='password'?'text':'password'},'quiet'),button('產生密碼',()=>{const len=prompt('密碼長度（12–128）','24');if(len===null)return;val.value=generatePassword(Number(len));c.checked=true}),button('移除欄位',()=>{edits.splice(edits.indexOf(r),1);wrap.remove()}));fields.append(wrap)}for(const f of item?.fields||[{label:'帳號',value:'',hidden:false},{label:'密碼',value:'',hidden:true}])add(f);const submit=el('button','儲存並同步','primary');submit.type='submit';form.append(fields,button('＋ 自訂欄位',()=>add()),submit);form.onsubmit=async e=>{e.preventDefault();try{if(!title.value.trim()||edits.some(f=>!f.lab.value.trim()))throw Error('請輸入標題及欄位名稱');const n=structuredClone(data);if(item){const old=n.groups.find(x=>x.id===group.id);old.items=old.items.filter(x=>x.id!==item.id)}const id=item?.id||crypto.randomUUID();n.groups.find(x=>x.id===select.value).items.push({id,title:title.value.trim(),favorite:item?.favorite||false,fields:edits.map(f=>({id:f.id,label:f.lab.value,value:f.val.value,hidden:f.c.checked}))});selected=id;await save(n)}catch(e){notice(e.message)}};d.append(form)}
+function edit(group,item){
+ if(!data.groups.length){notice('請先新增分類');return}
+ const d=root.querySelector('.detail');root.querySelector('.layout').classList.add('selected');
+ const header=el('div',undefined,'editorhead');header.append(button('‹ 取消',render,'back'),el('h2',item?'編輯項目':'新增項目'));d.replaceChildren(header);
+ const form=el('form',undefined,'editform compact-editor');
+ const summary=el('section',undefined,'edit-summary'),[l,title]=input('標題','text',item?.title||'');
+ title.placeholder='例如：家庭 Wi-Fi';title.required=true;
+ const category=el('label','分類'),select=el('select');select.setAttribute('aria-label','分類');for(const g of data.groups){const o=el('option',g.name);o.value=g.id;select.append(o)}
+ select.value=group?.id||(data.groups.some(g=>g.id===filter)?filter:data.groups[0].id);category.append(select);summary.append(l,category);
+ const fields=el('section',undefined,'edit-fields'),edits=[];
+ let template='custom';
+ const info=el('div',undefined,'edit-section-title');info.append(el('h3','資料欄位'),el('small','可自由新增、命名、隱藏或刪除'));
+ function add(f={label:'',value:'',hidden:false}){
+  const wrap=el('div',undefined,'editor compact-field'),[ll,lab]=input('欄位名稱','text',f.label);
+  lab.placeholder='例如：驗證碼';lab.required=true;
+  const multiline=!!f.multiline||/\r|\n/.test(f.value)||/筆記|備註|note/i.test(f.label);
+  const vl=el('label','內容'),val=el(multiline?'textarea':'input');val.autocomplete='off';val.placeholder='輸入內容';
+  if(!multiline)val.type=f.hidden?'password':'text';else val.rows=3;
+  let value=f.value||'',visible=!f.hidden||(multiline&&!f.value);
+  const check=el('label','預設隱藏','check'),c=el('input');c.type='checkbox';c.checked=f.hidden;check.prepend(c);
+  const row=el('div',undefined,'compact-value');vl.append(val);
+  function read(){return multiline&&!visible?value:val.value}
+  function display(){
+   if(multiline){val.value=visible?value:'';val.readOnly=!visible;val.placeholder=visible?'輸入內容':'已隱藏，點顯示後編輯'}
+   else{val.type=visible?'text':'password';val.value=value}
+   reveal.textContent=visible?'隱藏':'顯示';reveal.setAttribute('aria-label',visible?'隱藏內容':'顯示內容');
+   reveal.setAttribute('aria-pressed',String(visible));gen.hidden=!c.checked;
+  }
+  const reveal=button('',()=>{value=read();visible=!visible;display()},'quiet reveal-btn');
+  const gen=button('產生',()=>{const len=prompt('密碼長度（12–128）','24');if(len===null)return;value=generatePassword(Number(len));c.checked=true;visible=false;display()},'quiet generate-btn');
+  const controls=el('div',undefined,'inline-controls');controls.append(reveal,gen);
+  row.append(vl,controls);
+  const r={wrap,lab,val,c,id:f.id||crypto.randomUUID(),read,originalLabel:f.label||''};edits.push(r);
+  const remove=button('移除',()=>{edits.splice(edits.indexOf(r),1);wrap.remove()},'danger remove-field');
+  remove.setAttribute('aria-label','移除欄位');
+  const bottom=el('div',undefined,'compact-field-footer');bottom.append(check,remove);
+  c.onchange=()=>{value=read();visible=!c.checked;display()};
+  wrap.append(ll,row,bottom);fields.append(wrap);display();
+ }
+ if(!item){
+  const tl=el('label','格式'),ts=el('select');ts.setAttribute('aria-label','格式');for(const t of itemTemplates){const o=el('option',t.name);o.value=t.id;ts.append(o)}
+  ts.value=template;tl.append(ts);summary.append(tl);
+  ts.onchange=()=>{
+   const changed=edits.some(r=>r.read()!==''||r.lab.value!==r.originalLabel)||edits.length!==templateFields(template).length;
+   if(changed&&!confirm('切換格式會重設尚未儲存的欄位，確定切換？')){ts.value=template;return}
+   template=ts.value;edits.splice(0);fields.replaceChildren();for(const f of templateFields(template))add(f);
+  }
+ }
+ for(const f of item?.fields||templateFields(template))add(f);
+ const more=button('＋ 自訂欄位',()=>add(),'add-field');
+ const submit=el('button','儲存並同步','primary');submit.type='submit';
+ const footer=el('div',undefined,'editorfooter');footer.append(button('取消',render,'quiet'),submit);
+ form.append(summary,info,fields,more,footer);
+ form.onsubmit=async e=>{
+  e.preventDefault();if(submit.disabled)return;
+  try{
+   if(!title.value.trim()||edits.some(f=>!f.lab.value.trim()))throw Error('請輸入標題及欄位名稱');
+   if(!edits.length)throw Error('請至少新增一個資料欄位');
+   submit.disabled=true;
+   const n=structuredClone(data),dest=n.groups.find(x=>x.id===select.value);
+   if(!dest)throw Error('所選分類不存在，請重新選擇');
+   const id=item?.id||crypto.randomUUID(),record={id,title:title.value.trim(),favorite:item?.favorite||false,fields:edits.map(f=>({id:f.id,label:f.lab.value.trim(),value:f.read(),hidden:f.c.checked}))};
+   if(item&&group.id===dest.id){const index=dest.items.findIndex(x=>x.id===item.id);if(index<0)throw Error('資料已變更，請重新開啟');dest.items[index]=record}
+   else{if(item){const old=n.groups.find(x=>x.id===group.id);old.items=old.items.filter(x=>x.id!==item.id)}dest.items.push(record)}
+   selected=id;if(filter!=='all'&&filter!==dest.id&&(filter!=='fav'||!record.favorite))filter=dest.id;query='';
+   await save(n)
+  }catch(e){notice(e.message)}finally{submit.disabled=false}
+ };
+ d.append(form);
+}
+
 login();
 if(!native&&'serviceWorker' in navigator&&isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});
